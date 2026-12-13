@@ -1011,6 +1011,7 @@ Now respond to the learner's last message.`;
     const rpRow=el('div','row');box.appendChild(rpRow);
     const polBox=el('div','polbox');box.appendChild(polBox);
     const cardBox=el('div','polbox');box.appendChild(cardBox);
+    const caseBox=el('div','polbox');box.appendChild(caseBox);
     const fi=el('input','pin');fi.id='phFilter';fi.placeholder='표현이나 뜻으로 찾기';
     box.appendChild(fi);
     const ul=el('ul','vl pl');box.appendChild(ul);
@@ -1026,7 +1027,7 @@ Now respond to the learner's last message.`;
     function drawList(){
       ul.textContent='';
       const q=fi.value.trim().toLowerCase();
-      rpRow.textContent='';drawCards(cardBox,!q&&PHRASES[phCat].n==='구청·정책 설명');drawPolicies(polBox,!q&&PHRASES[phCat].n==='구청·정책 설명');
+      rpRow.textContent='';drawCards(cardBox,!q&&PHRASES[phCat].n==='구청·정책 설명');drawPolicies(polBox,!q&&PHRASES[phCat].n==='구청·정책 설명');drawCases(caseBox,!q&&PHRASES[phCat].n==='구청·민원 응대');
       {const r=ROLES[PHRASES[phCat].n];if(r&&!q){const b=el('button','btn','역할극 시작: '+r.title);b.onclick=()=>startRoleplay(PHRASES[phCat].n);rpRow.appendChild(b)}}
       const rows=q?PHRASES.filter(catVisible).reduce((a,c)=>a.concat(c.items),[]).filter(it=>it[0].toLowerCase().includes(q)||it[1].toLowerCase().includes(q)):PHRASES[phCat].items;
       if(!rows.length){ul.appendChild(el('li',null,'찾는 표현이 없어요.'));return}
@@ -1072,8 +1073,109 @@ Now respond to the learner's last message.`;
     '구청·정책 설명':{title:'외국 기자에게 정책 설명',role:'a curious foreign journalist who asks thoughtful questions about local policies of the district such as welfare for seniors, childcare, urban planning and the digital transformation of public administration. Ask follow-up questions and sometimes press with tough questions about budget and results',me:'a district official explaining the policy',open:`Thanks for meeting with me. I'd like to understand how your district supports its residents. What is the most important policy you are working on right now?`},
     '구청·전화 문의':{title:'민원 전화 응대',role:'a caller phoning the district office with a question or complaint, for example about a permit, noise or broken street lights. Be a little impatient and sometimes ask to be transferred',me:'a district office staff member answering the phone',open:`Hello? Is this the district office? I've been trying to get through for a while.`}
   });
+  /* ---- 외국인 민원 응대 상황 ---- */
+  const CASES=[
+    {t:'전입신고 (체류지 변경)',ko:'이사 온 외국인 주민이 주소를 옮기려 해요.',
+     role:'a foreign resident from Vietnam who has just moved into the district and wants to report the new address. They hold a residence card (foreigner registration card) and a lease contract, but do not know the deadline, which documents are needed, or whether it can be done at the district office instead of the immigration office',
+     open:`Hi, I moved to a new apartment here last week. My friend said I have to report my new address somewhere. Is this the right place?`,
+     items:[
+      [`You need to report your new address within 15 days of moving.`,`이사한 날부터 15일 이내에 새 주소를 신고하셔야 해요.`],
+      [`Could I see your residence card, please?`,`외국인등록증을 보여 주시겠어요?`],
+      [`Please bring your lease contract as proof of address.`,`주소 증빙으로 임대차 계약서를 가져와 주세요.`],
+      [`We will write your new address on the back of your card.`,`카드 뒷면에 새 주소를 적어 드릴게요.`],
+      [`You can do this here; you don't have to go to the immigration office.`,`여기서 하실 수 있어요. 출입국사무소에 가실 필요는 없어요.`],
+      [`Is there anything else I can help you with?`,`더 도와드릴 일이 있을까요?`]
+     ]},
+    {t:'쓰레기 분리배출',ko:'쓰레기 버리는 방법을 몰라 과태료 안내를 받았어요.',
+     role:'a foreign resident from the United States who received a warning notice because their trash was left out the wrong way. They are a little embarrassed and confused about volume-based trash bags, food waste and recycling rules, and the collection days and times',
+     open:`Excuse me, I found this notice on my door. I think it's about my trash? I'm sorry, I really don't understand the rules here.`,
+     items:[
+      [`Don't worry, many new residents find it confusing at first.`,`걱정 마세요. 처음엔 많은 분들이 헷갈려하세요.`],
+      [`General waste must go in the official volume-based bags.`,`일반 쓰레기는 종량제 봉투에 담아야 해요.`],
+      [`You can buy the bags at convenience stores and supermarkets.`,`봉투는 편의점이나 마트에서 사실 수 있어요.`],
+      [`Food waste is collected separately.`,`음식물 쓰레기는 따로 수거해요.`],
+      [`Please rinse plastic and cans before recycling them.`,`플라스틱과 캔은 헹군 뒤 재활용으로 내놓아 주세요.`],
+      [`Here is a guide in English with the collection days.`,`수거 요일이 적힌 영어 안내문을 드릴게요.`]
+     ]},
+    {t:'복지·생활 지원 문의',ko:'아이를 키우는 결혼이민자가 받을 수 있는 지원을 물어요.',
+     role:'a marriage immigrant from the Philippines raising a young child, asking what support they can get from the district, such as childcare support, Korean language classes or a family center. They speak English well but are unsure about eligibility and worry about the paperwork',
+     open:`Hello. I have a two-year-old daughter, and someone told me the district has programs for families like mine. Could you tell me about them?`,
+     items:[
+      [`Let me check which programs you are eligible for.`,`어떤 지원을 받으실 수 있는지 확인해 볼게요.`],
+      [`May I ask how long you have lived in the district?`,`구에 사신 지 얼마나 되셨는지 여쭤봐도 될까요?`],
+      [`The family center offers free Korean classes and counseling.`,`가족센터에서 무료 한국어 수업과 상담을 제공해요.`],
+      [`You can apply online or here at the counter.`,`온라인이나 이곳 창구에서 신청하실 수 있어요.`],
+      [`We can arrange an interpreter if you need one.`,`필요하시면 통역을 연결해 드릴 수 있어요.`],
+      [`I'll write down the contact number for you.`,`연락처를 적어 드릴게요.`]
+     ]},
+    {t:'증명서 발급',ko:'외국인 주민이 거주 확인 서류를 떼려고 해요.',
+     role:'a foreign resident from Germany who needs an official document proving their address in Korea for a bank or visa extension. They do not know the name of the document, the fee, or whether a kiosk can issue it',
+     open:`Hi, my bank asked me for a document that shows where I live. I don't know what it's called in Korean. Can you help me get it?`,
+     items:[
+      [`What will you use the document for?`,`서류를 어디에 쓰실 건가요?`],
+      [`You need a certificate of residence for foreigners.`,`외국인등록사실증명이 필요하세요.`],
+      [`There is a small fee for each copy.`,`한 부당 약간의 수수료가 있어요.`],
+      [`You can also get it from the kiosk over there.`,`저쪽 무인민원발급기에서도 받으실 수 있어요.`],
+      [`Please check that all the information is correct.`,`내용이 모두 맞는지 확인해 주세요.`],
+      [`Here you are. Do you need another copy?`,`여기 있습니다. 한 부 더 필요하세요?`]
+     ]},
+    {t:'생활 불편 신고',ko:'공사 소음과 불법 주차로 항의하러 왔어요.',
+     role:'an upset foreign resident from the United Kingdom complaining about construction noise starting early in the morning and cars illegally parked in front of their building. They are polite but frustrated and want to know exactly what the district will do and when',
+     open:`Good morning. I'm sorry, but I have to complain. There's construction next to my building that starts at 6 a.m. every day, and I can't sleep.`,
+     items:[
+      [`I'm sorry for the inconvenience. Let me take down the details.`,`불편을 드려 죄송합니다. 자세한 내용을 적을게요.`],
+      [`Could you tell me the exact address of the site?`,`공사 현장의 정확한 주소를 알려 주시겠어요?`],
+      [`I understand how frustrating that must be.`,`얼마나 답답하실지 이해합니다.`],
+      [`We will send an inspector to check the site.`,`현장을 확인할 담당자를 보내겠습니다.`],
+      [`I'll forward this to the department in charge.`,`담당 부서에 전달하겠습니다.`],
+      [`We will contact you with the result within a week.`,`일주일 안에 결과를 연락드리겠습니다.`]
+     ]},
+    {t:'못 하는 업무 안내',ko:'구청 업무가 아닌 일을 정중히 다른 기관으로 안내해요.',
+     role:'a foreign resident from Australia who comes to the district office to extend their visa and renew their driver\'s license, which the district office does not handle. They are tired after waiting in line and hope everything can be done here',
+     open:`Hi! Finally my turn. I need to extend my visa, and also change my Australian driver's license to a Korean one. Can I do both here?`,
+     items:[
+      [`I'm afraid we don't handle visa extensions here.`,`죄송하지만 비자 연장은 여기서 처리하지 않아요.`],
+      [`You will need to visit the immigration office.`,`출입국·외국인사무소에 가셔야 해요.`],
+      [`You can make a reservation online before you go.`,`가시기 전에 온라인으로 예약하실 수 있어요.`],
+      [`Driver's licenses are handled at a driver's license examination office.`,`운전면허는 운전면허시험장에서 처리해요.`],
+      [`Let me print the address and directions for you.`,`주소와 가는 길을 출력해 드릴게요.`],
+      [`I'm sorry you had to wait. Thank you for your patience.`,`기다리시게 해서 죄송해요. 기다려 주셔서 감사합니다.`]
+     ]}
+  ];
+  function rpCase(){return rp&&rp.cat==='구청·민원 응대'&&rp.case!=null?(CASES[rp.case]||null):null}
+  function startCase(i){
+    if(!CASES[i])return;
+    if(busy){showNotice('Claude가 답하는 중이에요. 잠시 뒤에 다시 눌러 주세요.');return}
+    startRoleplay('구청·민원 응대');
+    if(!rp||rp.cat!=='구청·민원 응대')return;
+    rp.case=i;store.set('hw.rp',rp);
+    msgs=[{role:'tutor',text:rpOpen(ROLES[rp.cat])}];persist();renderRp();renderThread();
+  }
+  function drawCases(box,show){
+    box.textContent='';box.hidden=!show;
+    if(!show)return;
+    box.appendChild(el('div','small','민원 상황을 골라 연습해 보세요. Claude가 외국인 주민 역할을 맡고, 여러분은 창구 직원이 됩니다.'));
+    CASES.forEach((c,i)=>{
+      const d=el('details');
+      d.appendChild(el('summary',null,c.t));
+      d.appendChild(el('div','small',c.ko));
+      const ul=el('ul','vl pl');
+      c.items.forEach(it=>{
+        const li=el('li');const sp=el('span');
+        sp.appendChild(el('span','en',it[0]));sp.appendChild(el('br'));sp.appendChild(el('span','small',it[1]));
+        li.appendChild(sp);
+        if(tts){const acts=el('div','acts');const l=el('button','mini','듣기');l.onclick=()=>say(it[0],1);acts.appendChild(l);li.appendChild(acts)}
+        ul.appendChild(li);
+      });
+      d.appendChild(ul);
+      const b=el('button','btn','이 상황으로 역할극 시작');b.onclick=()=>startCase(i);
+      d.appendChild(b);
+      box.appendChild(d);
+    });
+  }
+
   let rp=store.get('hw.rp',null);
-  function rpItems(){const c=rp&&PHRASES.find(x=>x.n===rp.cat);return c?c.items:[]}
+  function rpItems(){const k=rpCase();if(k)return k.items;const c=rp&&PHRASES.find(x=>x.n===rp.cat);return c?c.items:[]}
   function startRoleplay(cat,pi){
     const r=ROLES[cat];if(!r)return;
     if(busy){showNotice('Claude가 답하는 중이에요. 잠시 뒤에 다시 눌러 주세요.');return}
@@ -1091,16 +1193,18 @@ Now respond to the learner's last message.`;
   }
   function rpGuide(){
     if(!rp||!ROLES[rp.cat])return '';
-    const r=ROLES[rp.cat];
+    const r=ROLES[rp.cat];const k=rpCase();
+    const role=k?k.role:r.role;
     const left=rpItems().map(i=>i[0]).filter(e=>!rp.used.includes(e));
-    return `\n\nRole-play: In the REPLY section, stay fully in character as ${r.role}. The learner plays ${r.me}. Keep it realistic and short, and move the scene forward. Create natural moments where the learner can use these expressions (still unused: ${left.join(' | ')||'none, so just enjoy the scene'}). Never break character inside REPLY; give all teaching comments only in the FIX and WORDS sections. If the scene reaches a natural ending, continue with a new related moment.`+polGuide();
+    return `\n\nRole-play: In the REPLY section, stay fully in character as ${role}. The learner plays ${r.me}. Keep it realistic and short, and move the scene forward. Create natural moments where the learner can use these expressions (still unused: ${left.join(' | ')||'none, so just enjoy the scene'}). Never break character inside REPLY; give all teaching comments only in the FIX and WORDS sections. If the scene reaches a natural ending, continue with a new related moment.`+polGuide();
   }
   function renderRp(){
     const box=$('rp');box.textContent='';
     if(!rp||!ROLES[rp.cat]){box.hidden=true;return}
     box.hidden=false;
     const r=ROLES[rp.cat];
-    box.appendChild(el('div','small','역할극: '+r.title+'. 아래 표현을 써 보세요 (누르면 입력창에 들어가요)'));
+    const k=rpCase();
+    box.appendChild(el('div','small','역할극: '+r.title+(k?' · '+k.t:'')+'. 아래 표현을 써 보세요 (누르면 입력창에 들어가요)'));
     const row=el('div','row');
     rpItems().forEach(it=>{
       const used=rp.used.includes(it[0]);
@@ -1149,6 +1253,7 @@ Now respond to the learner's last message.`;
   }
   function polName(p){return p.en||p.ko}
   function rpOpen(r){
+    {const k=rpCase();if(k)return k.open}
     if(rp&&rp.pol)return `Thanks for meeting with me. I've heard about ${polName(rp.pol)}. Could you tell me what it is, and why your district started it?`;
     return r.open;
   }
