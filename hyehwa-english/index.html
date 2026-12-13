@@ -152,7 +152,7 @@ summary{min-height:44px;display:flex;align-items:center}
   </div>
 
   <section class="vocab">
-    <div class="vh"><h2>내 단어장</h2><div class="row"><button class="btn ghost" id="quizStart" type="button">복습 퀴즈</button><button class="btn ghost" id="fillStart" type="button">빈칸 퀴즈</button><button class="btn ghost" id="pronStart" type="button">발음 연습</button><button class="btn ghost" id="focusStart" type="button">단어로 대화</button><button class="btn ghost" id="logStart" type="button">연습 기록</button><button class="btn ghost" id="dailyStart" type="button">오늘의 표현</button><button class="btn ghost" id="phrasesStart" type="button">생활 표현집</button></div></div>
+    <div class="vh"><h2>내 단어장</h2><div class="row"><button class="btn ghost" id="quizStart" type="button">복습 퀴즈</button><button class="btn ghost" id="fillStart" type="button">빈칸 퀴즈</button><button class="btn ghost" id="pronStart" type="button">발음 연습</button><button class="btn ghost" id="focusStart" type="button">단어로 대화</button><button class="btn ghost" id="logStart" type="button">연습 기록</button><button class="btn ghost" id="dailyStart" type="button">오늘의 표현</button><button class="btn ghost" id="phrasesStart" type="button">생활 표현집</button><button class="btn ghost" id="backupStart" type="button">백업·복원</button></div></div>
     <div class="quiz" id="done"></div>
     <div class="quiz" id="rec" hidden></div>
     <ul class="vl" id="vocab"></ul>
@@ -164,6 +164,7 @@ summary{min-height:44px;display:flex;align-items:center}
     <div class="quiz" id="phrases" hidden></div>
     <div class="quiz" id="notes" hidden></div>
     <div class="quiz" id="review" hidden></div>
+    <div class="quiz" id="backup" hidden></div>
     <div class="row"><button class="mini" id="resetChat">대화 새로 시작</button></div>
   </section>
 </div>
@@ -1850,6 +1851,89 @@ Now respond to the learner's last message.`;
       r2.appendChild(ok);r2.appendChild(no);res.appendChild(r2);
     };
   }
+
+  /* Backup & restore: every hw.* localStorage key goes into one JSON blob the learner can save as a file or copy, and bring back on another browser */
+  const BK_APP='hoehwa-english';
+  function bkKeys(){const ks=[];for(let i=0;i<localStorage.length;i++){const k=localStorage.key(i);if(k&&k.indexOf('hw.')===0)ks.push(k)}return ks.sort()}
+  function bkMake(){
+    const data={};
+    bkKeys().forEach(k=>{try{data[k]=JSON.parse(localStorage.getItem(k))}catch(e){}});
+    return {app:BK_APP,v:1,at:new Date().toISOString(),data:data};
+  }
+  function bkParse(text){
+    let o;try{o=JSON.parse(String(text||'').trim())}catch(e){return {err:'백업 내용을 읽을 수 없어요. 복사한 글 전체를 그대로 붙여 넣어 주세요.'}}
+    if(!o||o.app!==BK_APP||!o.data||typeof o.data!=='object')return {err:'이 앱에서 만든 백업이 아니에요.'};
+    const keys=Object.keys(o.data).filter(k=>k.indexOf('hw.')===0);
+    if(!keys.length)return {err:'백업 안에 학습 기록이 없어요.'};
+    return {o:o,keys:keys};
+  }
+  function bkSummary(d){
+    const n=k=>Array.isArray(d[k])?d[k].length:0;
+    return '단어장 '+n('hw.vocab')+'개 · 연습 기록 '+n('hw.log')+'건 · 답변 노트 '+n('hw.notes')+'개 · 대화 '+n('hw.msgs')+'문장';
+  }
+  function renderBackup(){
+    const box=$('backup');box.hidden=false;box.textContent='';
+    const top=el('div','meta');top.appendChild(el('b',null,'백업·복원'));
+    const close=el('button','mini','닫기');close.onclick=()=>{box.hidden=true};
+    top.appendChild(close);box.appendChild(top);
+    box.appendChild(el('div','small','학습 기록은 이 브라우저에만 저장돼요. 브라우저 기록을 지우거나 다른 기기로 옮기기 전에 백업해 두세요.'));
+
+    const cur=bkMake();
+    box.appendChild(el('b',null,'지금 기록 저장하기'));
+    box.appendChild(el('div','small','지금 있는 기록: '+bkSummary(cur.data)));
+    const json=JSON.stringify(cur);
+    const r1=el('div','row');
+    const msg1=el('div','small');
+    const save=el('button','btn','파일로 저장');
+    save.onclick=()=>{
+      try{
+        const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
+        const a=document.createElement('a');a.href=url;a.download='hoehwa-english-backup-'+dstr(new Date())+'.json';
+        document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);
+        msg1.textContent='파일 저장을 시작했어요. 저장되지 않으면 "복사하기"를 써 주세요.';
+      }catch(e){msg1.textContent='이 화면에서는 파일 저장이 막혀 있어요. "복사하기"를 써 주세요.'}
+    };
+    const copy=el('button','btn ghost','복사하기');
+    copy.onclick=()=>{
+      const done=()=>{msg1.textContent='복사했어요. 메모장이나 메일에 붙여 넣어 보관하세요.'};
+      const fallback=()=>{const t=el('textarea');t.value=json;t.readOnly=true;t.rows=3;t.style.width='100%';box.insertBefore(t,msg1.nextSibling);t.select();msg1.textContent='자동 복사가 안 돼요. 아래 글을 모두 선택해서 복사해 주세요.'};
+      if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(json).then(done,fallback);else fallback();
+    };
+    r1.appendChild(save);r1.appendChild(copy);box.appendChild(r1);box.appendChild(msg1);
+
+    box.appendChild(el('b',null,'백업 되살리기'));
+    box.appendChild(el('div','small','백업 파일을 고르거나, 복사해 둔 글을 아래에 붙여 넣으세요. 되살리면 지금 기록은 백업 내용으로 바뀌어요.'));
+    const file=document.createElement('input');file.type='file';file.accept='.json,application/json,text/plain';file.setAttribute('aria-label','백업 파일 고르기');
+    const ta=el('textarea');ta.rows=3;ta.placeholder='복사해 둔 백업 글을 여기에 붙여 넣으세요';ta.style.width='100%';ta.setAttribute('aria-label','백업 글 붙여 넣기');
+    const msg2=el('div','small');
+    const go=el('button','btn','되살리기');
+    let pending=null;
+    const check=()=>{
+      pending=null;armed=false;go.textContent='되살리기';
+      if(!ta.value.trim()){msg2.textContent='';return}
+      const r=bkParse(ta.value);
+      if(r.err){msg2.textContent=r.err;return}
+      pending=r;msg2.textContent='백업 날짜 '+String(r.o.at||'').slice(0,10)+' · '+bkSummary(r.o.data);
+    };
+    ta.oninput=check;
+    file.onchange=()=>{
+      const f=file.files&&file.files[0];if(!f)return;
+      const rd=new FileReader();rd.onload=()=>{ta.value=String(rd.result||'');check()};rd.onerror=()=>{msg2.textContent='파일을 읽지 못했어요.'};rd.readAsText(f);
+    };
+    let armed=false;
+    go.onclick=()=>{
+      if(!pending){check();if(!pending){if(!msg2.textContent)msg2.textContent='먼저 백업 파일을 고르거나 글을 붙여 넣어 주세요.';return}}
+      if(!armed){armed=true;go.textContent='지금 기록을 바꿀까요? 한 번 더 누르면 되살려요';return}
+      if(abort)abort.abort();
+      bkKeys().forEach(k=>localStorage.removeItem(k));
+      pending.keys.forEach(k=>{try{localStorage.setItem(k,JSON.stringify(pending.o.data[k]))}catch(e){}});
+      msg2.textContent='되살렸어요. 화면을 새로 불러와요.';
+      setTimeout(()=>location.reload(),300);
+    };
+    box.appendChild(file);box.appendChild(ta);box.appendChild(go);box.appendChild(msg2);
+    box.scrollIntoView({behavior:'smooth',block:'nearest'});
+  }
+  $('backupStart').onclick=renderBackup;
 
   renderControls();renderStarters();renderThread();renderVocab();renderFocus();renderRp();renderPc();renderDone();initDone=true;
 
