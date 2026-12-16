@@ -54,7 +54,7 @@ textarea{flex:1;min-width:0;resize:none;background:var(--surface);border:1px sol
 .btn:disabled{opacity:.5;cursor:default}
 .btn.ghost{background:var(--surface);color:var(--ink);border:1px solid var(--line);font-weight:500}
 .btn.rec{background:var(--warn);color:var(--bg)}
-.notice{background:var(--warn-soft);border-radius:8px;padding:10px 14px;font-size:.9rem}
+.notice{background:var(--warn-soft);border-radius:8px;padding:10px 14px;font-size:.9rem;white-space:pre-line}
 section.vocab{border-top:1px solid var(--line);padding-top:16px;display:flex;flex-direction:column;gap:8px}
 section.vocab h2{font-size:1rem;margin:0}
 .vl{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px}
@@ -135,6 +135,7 @@ summary{min-height:44px;display:flex;align-items:center}
       <select id="scenario" aria-label="대화 주제"></select>
       <label class="toggle"><input type="checkbox" id="koToggle"> 한국어 번역 보기</label>
       <label class="toggle"><input type="checkbox" id="speakToggle"> 답변 읽어주기</label>
+      <button class="btn ghost" id="ttsDiag" type="button">소리 점검</button>
     </div>
   </header>
 
@@ -297,7 +298,7 @@ summary{min-height:44px;display:flex;align-items:center}
 
   function speak(text){
     if(!tts)return;
-    tts.speak(text,{language:'en',rate:level==='beginner'?0.85:1}).catch(()=>{});
+    tts.speak(text,{language:'en',rate:level==='beginner'?0.85:1}).catch(ttsFail);
   }
 
   function levelGuide(){
@@ -427,15 +428,19 @@ Now respond to the learner's last message.`;
       speak(text,opts){
         return new Promise((res,rej)=>{
           try{
-            ss.cancel();
+            if(ss.speaking||ss.pending)ss.cancel();
             const u=new SpeechSynthesisUtterance(String(text).slice(0,2000));
             u.lang='en-US';
             u.rate=Math.max(0.5,Math.min(1.5,(opts&&opts.rate)||1));
             const vs=ss.getVoices?ss.getVoices():[];
             const v=vs.find(x=>/^en[-_]US/i.test(x.lang))||vs.find(x=>/^en/i.test(x.lang));
             if(v)u.voice=v;
-            u.onend=()=>res({playedMs:0});
-            u.onerror=e=>rej({code:'upstream_error',message:String((e&&e.error)||'error')});
+            let started=false;
+            const tm=setTimeout(()=>{if(!started){try{ss.cancel()}catch(e){}rej({code:'no_start',message:'4초 안에 소리가 시작되지 않았어요'})}},4000);
+            u.onstart=()=>{started=true;clearTimeout(tm)};
+            window.__utts=(window.__utts||[]).concat([u]).slice(-5);
+            u.onend=()=>{clearTimeout(tm);res({playedMs:0})};
+            u.onerror=e=>{clearTimeout(tm);const er=String((e&&e.error)||'error');rej({code:(er==='canceled'||er==='interrupted')?'stopped':'upstream_error',message:er})};
             ss.speak(u);
           }catch(e){rej({code:'unavailable',message:String(e)})}
         });
@@ -443,6 +448,31 @@ Now respond to the learner's last message.`;
       stop(){try{window.speechSynthesis.cancel()}catch(e){}return Promise.resolve()}
     };
   }
+  function ttsFail(e){
+    const c=e&&e.code;
+    if(c==='no_start'||c==='upstream_error'||c==='unavailable')showNotice('소리가 나오지 않았어요. 폰 볼륨과 무음 모드를 확인하고, 위의 "소리 점검" 버튼을 눌러 보세요.');
+  }
+  $('ttsDiag').onclick=async()=>{
+    const L=[];
+    L.push('소리 방식: '+(tts?(tts.isFallback?'이 기기의 음성':'Claude 앱 음성'):'없음'));
+    const ss=window.speechSynthesis;
+    const has=!!ss&&typeof SpeechSynthesisUtterance!=='undefined';
+    L.push('기기 음성 합성: '+(has?'있음':'없음'));
+    if(has&&ss.getVoices){
+      const vs=ss.getVoices();const en=vs.filter(v=>/^en/i.test(v.lang));
+      L.push('설치된 음성 '+vs.length+'개, 영어 '+en.length+'개'+(en[0]?' ('+en[0].name+')':''));
+    }
+    if(!tts){L.push('이 화면에서는 소리를 낼 수 없어요. 크롬 브라우저에서 claude.ai를 열어 보세요.');showNotice(L.join('\n'));return}
+    showNotice(L.join('\n')+'\n시험 재생 중...');
+    const t0=Date.now();
+    try{
+      await tts.speak('Hello. This is a sound test.',{language:'en',rate:1});
+      L.push('시험 재생: 끝까지 재생됐어요 ('+(Math.round((Date.now()-t0)/100)/10)+'초). 소리가 안 들렸다면 볼륨과 무음 모드를 확인하세요.');
+    }catch(e){
+      L.push('시험 재생 실패: '+((e&&e.code)||'오류')+(e&&e.message?' ('+e.message+')':''));
+    }
+    showNotice(L.join('\n'));
+  };
   function unlockSpeech(){
     const f=()=>{try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;window.speechSynthesis.speak(u)}catch(e){}};
     document.addEventListener('click',f,{once:true,capture:true});
@@ -624,7 +654,7 @@ Now respond to the learner's last message.`;
     if(tts)tts.stop().catch(()=>{});
     P.target=s;P.heard='';P.result=null;P.msg='';P.added='';P.listening=false;renderPron();
   }
-  function say(text,rate){if(tts)tts.speak(text,{language:'en',rate:rate}).catch(()=>{})}
+  function say(text,rate){if(tts)tts.speak(text,{language:'en',rate:rate}).catch(ttsFail)}
   function recToggle(){
     if(!dict)return;
     if(dict.active()){dict.stop();return}
