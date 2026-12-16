@@ -151,6 +151,8 @@ summary{min-height:44px;display:flex;align-items:center}
     <button class="btn" id="send">보내기</button>
   </div>
 
+  <div class="small" id="micHint" hidden>말하기: 입력칸을 누른 뒤 키보드의 마이크 버튼을 누르고 영어로 말하면 글자로 입력돼요.</div>
+
   <section class="vocab">
     <div class="vh"><h2>내 단어장</h2><div class="row"><button class="btn ghost" id="quizStart" type="button">복습 퀴즈</button><button class="btn ghost" id="fillStart" type="button">빈칸 퀴즈</button><button class="btn ghost" id="pronStart" type="button">발음 연습</button><button class="btn ghost" id="focusStart" type="button">단어로 대화</button><button class="btn ghost" id="logStart" type="button">연습 기록</button><button class="btn ghost" id="dailyStart" type="button">오늘의 표현</button><button class="btn ghost" id="phrasesStart" type="button">생활 표현집</button><button class="btn ghost" id="backupStart" type="button">백업·복원</button></div></div>
     <div class="small" id="syncState">동기화 확인 중...</div>
@@ -416,6 +418,40 @@ Now respond to the learner's last message.`;
   $('send').onclick=send;
   $('resetChat').onclick=()=>{if(abort)abort.abort();msgs=[openingMsg()];persist();hideNotice();renderThread()};
 
+  /* 폰 앱 등 플랫폼 음성 기능이 없는 화면에서는 기기 자체 음성 합성으로 듣기를 대신하고, 말하기는 키보드 마이크(받아쓰기) 안내로 대신합니다 */
+  function browserTts(){
+    const ss=window.speechSynthesis;
+    if(!ss||typeof SpeechSynthesisUtterance==='undefined')return null;
+    return {
+      isFallback:true,
+      speak(text,opts){
+        return new Promise((res,rej)=>{
+          try{
+            ss.cancel();
+            const u=new SpeechSynthesisUtterance(String(text).slice(0,2000));
+            u.lang='en-US';
+            u.rate=Math.max(0.5,Math.min(1.5,(opts&&opts.rate)||1));
+            const vs=ss.getVoices?ss.getVoices():[];
+            const v=vs.find(x=>/^en[-_]US/i.test(x.lang))||vs.find(x=>/^en/i.test(x.lang));
+            if(v)u.voice=v;
+            u.onend=()=>res({playedMs:0});
+            u.onerror=e=>rej({code:'upstream_error',message:String((e&&e.error)||'error')});
+            ss.speak(u);
+          }catch(e){rej({code:'unavailable',message:String(e)})}
+        });
+      },
+      stop(){try{window.speechSynthesis.cancel()}catch(e){}return Promise.resolve()}
+    };
+  }
+  function unlockSpeech(){
+    const f=()=>{try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;window.speechSynthesis.speak(u)}catch(e){}};
+    document.addEventListener('click',f,{once:true,capture:true});
+  }
+  function setupKeyboardMic(){
+    const mic=$('mic');mic.hidden=false;mic.textContent='말하기';
+    mic.onclick=()=>{$('input').focus();$('micHint').hidden=false};
+    $('micHint').hidden=false;
+  }
   function setupDictation(){
     if(!dict)return;
     const mic=$('mic');mic.hidden=false;
@@ -639,7 +675,22 @@ Now respond to the learner's last message.`;
       r.onclick=recToggle;P.refs.rec=r;acts.appendChild(r);
     }
     box.appendChild(acts);
-    if(!dict)box.appendChild(el('div','small','이 화면에서는 말하기 인식을 쓸 수 없어요. 문장을 듣고 소리 내어 따라 읽는 연습은 할 수 있어요.'));
+    if(!dict){
+      box.appendChild(el('div','small','이 화면에서는 앱의 말하기 인식을 쓸 수 없어요. 위 문장을 듣고, 아래 칸을 눈러 키보드의 마이크 버튼으로 영어로 읽어 보세요. 글자로 입력되면 확인해 드려요.'));
+      const kta=el('textarea','pin');kta.id='pronTyped';kta.rows=2;kta.placeholder='키보드 마이크로 읽은 문장이 여기에 입력돼요';
+      if(P.heard)kta.value=P.heard.trim();
+      box.appendChild(kta);
+      const ck=el('button','btn','확인하기');
+      ck.onclick=()=>{
+        const h=kta.value.trim();
+        if(!h){P.msg='먼저 키보드 마이크로 문장을 읽어 보세요.';renderPron();return}
+        P.heard=h;P.msg='';P.added='';
+        P.result=compare(P.target,h);logEv('pron',{p:P.result.pct});
+        const R0=P.result,T0=P.target,P0=P;setTimeout(()=>autoAddMissed(R0,T0,P0),0);
+        renderPron();
+      };
+      box.appendChild(ck);
+    }
     if(!tts&&!dict)box.appendChild(el('div','small','소리 기능이 없는 화면이에요. claude.ai 웹 브라우저(크롬 계열)에서 열어 보세요.'));
 
     const hl=el('div','small','내가 말한 것');box.appendChild(hl);
@@ -2238,8 +2289,8 @@ Now respond to the learner's last message.`;
       sample=s;renderRec();
       if(!s)showNotice('이 화면에서는 Claude 연결을 쓸 수 없어요. claude.ai에서 열어 주세요.');
     }).catch(()=>{});
-    window.claude.use('tts').then(t=>{tts=t;renderControls();renderThread();renderRec()}).catch(()=>{});
-    window.claude.use('dictation').then(d=>{dict=d;setupDictation()}).catch(()=>{});
+    window.claude.use('tts').then(t=>{tts=t||browserTts();if(tts&&tts.isFallback)unlockSpeech();renderControls();renderThread();renderRec()}).catch(()=>{tts=browserTts();if(tts)unlockSpeech();renderControls();renderThread();renderRec()});
+    window.claude.use('dictation').then(d=>{dict=d;if(d)setupDictation();else setupKeyboardMic()}).catch(()=>{setupKeyboardMic()});
     syncStart();
   } else {
     showNotice('이 화면에서는 Claude 연결을 쓸 수 없어요. claude.ai에서 열어 주세요.');
