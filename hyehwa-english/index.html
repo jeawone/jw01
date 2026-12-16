@@ -153,6 +153,7 @@ summary{min-height:44px;display:flex;align-items:center}
 
   <section class="vocab">
     <div class="vh"><h2>내 단어장</h2><div class="row"><button class="btn ghost" id="quizStart" type="button">복습 퀴즈</button><button class="btn ghost" id="fillStart" type="button">빈칸 퀴즈</button><button class="btn ghost" id="pronStart" type="button">발음 연습</button><button class="btn ghost" id="focusStart" type="button">단어로 대화</button><button class="btn ghost" id="logStart" type="button">연습 기록</button><button class="btn ghost" id="dailyStart" type="button">오늘의 표현</button><button class="btn ghost" id="phrasesStart" type="button">생활 표현집</button><button class="btn ghost" id="backupStart" type="button">백업·복원</button></div></div>
+    <div class="small" id="syncState">동기화 확인 중...</div>
     <div class="quiz" id="done"></div>
     <div class="quiz" id="rec" hidden></div>
     <ul class="vl" id="vocab"></ul>
@@ -1981,7 +1982,7 @@ Now respond to the learner's last message.`;
     const top=el('div','meta');top.appendChild(el('b',null,'백업·복원'));
     const close=el('button','mini','닫기');close.onclick=()=>{box.hidden=true};
     top.appendChild(close);box.appendChild(top);
-    box.appendChild(el('div','small','학습 기록은 이 브라우저에만 저장돼요. 브라우저 기록을 지우거나 다른 기기로 옮기기 전에 백업해 두세요.'));
+    box.appendChild(el('div','small',syncNote()));
 
     const cur=bkMake();
     box.appendChild(el('b',null,'지금 기록 저장하기'));
@@ -1990,7 +1991,11 @@ Now respond to the learner's last message.`;
     const r1=el('div','row');
     const msg1=el('div','small');
     const save=el('button','btn','파일로 저장');
-    save.onclick=()=>{
+    save.onclick=async()=>{
+      try{
+        const dl=await window.claude.use('downloads');
+        if(dl){await dl.save({filename:'hoehwa-english-backup-'+dstr(new Date())+'.json',data:json});msg1.textContent='저장 확인 창에서 저장해 주세요. 저장되지 않으면 "복사하기"를 써 주세요.';return}
+      }catch(e){if(e&&e.code==='not_granted'){msg1.textContent='저장이 허용되지 않았어요. "복사하기"를 써 주세요.';return}}
       try{
         const url=URL.createObjectURL(new Blob([json],{type:'application/json'}));
         const a=document.createElement('a');a.href=url;a.download='hoehwa-english-backup-'+dstr(new Date())+'.json';
@@ -2032,6 +2037,7 @@ Now respond to the learner's last message.`;
       if(abort)abort.abort();
       bkKeys().forEach(k=>localStorage.removeItem(k));
       pending.keys.forEach(k=>{try{localStorage.setItem(k,JSON.stringify(pending.o.data[k]))}catch(e){}});
+      try{const mm={};pending.keys.forEach(k=>{mm[k]={t:Date.now(),s:0}});localStorage.setItem('hw._meta',JSON.stringify(mm))}catch(e){}
       msg2.textContent='되살렸어요. 화면을 새로 불러와요.';
       setTimeout(()=>location.reload(),300);
     };
@@ -2040,7 +2046,192 @@ Now respond to the learner's last message.`;
   }
   $('backupStart').onclick=renderBackup;
 
-  renderControls();renderStarters();renderThread();renderVocab();renderFocus();renderRp();renderPc();renderDone();initDone=true;
+  /* ---- 계정 동기화: 같은 계정으로 열은 다른 기기와 학습 기록을 이어 줍니다. 기기의 localStorage가 기본이고, 로그인한 계정의 비공개 db가 복사본입니다. ---- */
+  const SYNC_KEYS=['hw.vocab','hw.stats','hw.log','hw.notes','hw.policies','hw.ex','hw.goal','hw.level','hw.scenario','hw.ko','hw.quizDir','hw.daily'];
+  const ARR_ID={
+    'hw.vocab':x=>String(x).split('=')[0].trim().toLowerCase(),
+    'hw.notes':x=>String(x&&x.q)+'|'+String(x&&x.b)+'|'+String(x&&x.a),
+    'hw.policies':x=>String((x&&(x.en||x.ko))||'').toLowerCase()
+  };
+  const _rawSet=store.set.bind(store);
+  let syncMeta={};
+  try{syncMeta=JSON.parse(localStorage.getItem('hw._meta')||'{}')||{}}catch(e){syncMeta={}}
+  const dirty={};
+  let syncDb=null,syncUid=null,syncOn=false,syncApplying=false,syncLast=null,pushTimer=null,pushing=false,retries=0;
+  let syncState={st:'busy',msg:'동기화 확인 중...'};
+  function lsGet(k){try{return localStorage.getItem(k)}catch(e){return null}}
+  function saveMeta(){_rawSet('hw._meta',syncMeta)}
+  function isObj(x){return !!x&&typeof x==='object'&&!Array.isArray(x)}
+  function pad2(n){return String(n).padStart(2,'0')}
+  function syncNote(){
+    if(syncState.st==='ok')return '로그인한 계정으로 자동 동기화돼요. 같은 계정으로 연 다른 기기에서도 단어장, 연습 기록, 답변 노트, 정책, 예문, 수준·목표 설정이 이어져요. 대화 내용은 기기마다 따로 저장돼요. 아래 파일 백업은 만일을 위한 보관용이에요.';
+    return '이 기기의 학습 기록은 이 브라우저에 저장돼요. ('+syncState.msg+') 브라우저 기록을 지우거나 다른 기기로 옮기기 전에 백업해 두세요.';
+  }
+  function renderSyncState(){
+    const e=$('syncState');if(!e)return;
+    let t=syncState.msg;
+    if(syncState.st==='ok')t='다른 기기와 동기화: 켜짐'+(syncLast?' · 마지막 '+pad2(syncLast.getHours())+':'+pad2(syncLast.getMinutes()):'');
+    e.textContent=t;
+    e.style.color=syncState.st==='err'?'var(--warn)':'';
+  }
+  function setSync(st,msg){syncState={st:st,msg:msg||''};renderSyncState()}
+  function syncTouch(k){
+    const m=syncMeta[k]||(syncMeta[k]={t:0,s:0});
+    m.t=Math.max(Date.now(),m.t+1);
+    dirty[k]=1;saveMeta();schedulePush(1500);
+  }
+  store.set=function(k,v){
+    _rawSet(k,v);
+    if(!syncApplying&&SYNC_KEYS.indexOf(k)>=0)syncTouch(k);
+  };
+  function applyLocal(k,val){syncApplying=true;try{_rawSet(k,val)}finally{syncApplying=false}}
+  function mergeLog(a,b){
+    const A=Array.isArray(a)?a:[],B=Array.isArray(b)?b:[];
+    const cnt={};
+    const out=A.map((e,i)=>{const s=JSON.stringify(e);cnt[s]=(cnt[s]||0)+1;return {e:e,i:i}});
+    const bc={};
+    B.forEach(e=>{
+      const s=JSON.stringify(e);bc[s]=(bc[s]||0)+1;
+      if(bc[s]>(cnt[s]||0))out.push({e:e,i:out.length});
+    });
+    out.sort((x,y)=>(x.e.d<y.e.d?-1:x.e.d>y.e.d?1:x.i-y.i));
+    return out.map(o=>o.e).slice(-600);
+  }
+  function mergeBoth(k,lv,rv,lt,rt){
+    if(lv===undefined)return rv;
+    if(k==='hw.log')return mergeLog(lv,rv);
+    if(Array.isArray(lv)&&Array.isArray(rv)){
+      const id=ARR_ID[k]||(x=>JSON.stringify(x));
+      const seen={},out=[];
+      lv.concat(rv).forEach(x=>{const i=id(x);if(!seen[i]){seen[i]=1;out.push(x)}});
+      return out;
+    }
+    if(k==='hw.stats'&&isObj(lv)&&isObj(rv)){
+      const o=Object.assign({},rv);
+      Object.keys(lv).forEach(w=>{const a=lv[w],b=o[w];o[w]=(!b||((a.right||0)+(a.wrong||0))>=((b.right||0)+(b.wrong||0)))?a:b});
+      return o;
+    }
+    if(k==='hw.ex'&&isObj(lv)&&isObj(rv))return Object.assign({},rv,lv);
+    return lt>=rt?lv:rv;
+  }
+  function syncDecide(k,remote){
+    const lraw=lsGet(k);
+    let lv;if(lraw!=null){try{lv=JSON.parse(lraw)}catch(e){}}
+    const hasLocal=lv!==undefined;
+    const m=syncMeta[k]||(syncMeta[k]={t:0,s:0});
+    if(!remote){
+      if(hasLocal){if(!m.t)m.t=Date.now();dirty[k]=1;saveMeta()}
+      return false;
+    }
+    let rv;try{rv=JSON.parse(remote.v)}catch(e){return false}
+    if(hasLocal&&remote.t===m.t){m.s=remote.t;saveMeta();return false}
+    const unsynced=hasLocal&&(!m.t||m.t>m.s);
+    if(!unsynced){
+      const changed=!hasLocal||JSON.stringify(rv)!==JSON.stringify(lv);
+      if(changed)applyLocal(k,rv);
+      m.t=remote.t;m.s=remote.t;saveMeta();
+      return changed;
+    }
+    if(remote.t<=m.s){dirty[k]=1;return false}
+    const next=mergeBoth(k,lv,rv,m.t,remote.t);
+    const nstr=JSON.stringify(next);
+    const changed=nstr!==JSON.stringify(lv);
+    if(changed)applyLocal(k,next);
+    if(nstr===remote.v){m.t=remote.t;m.s=remote.t}
+    else{m.t=Math.max(Date.now(),remote.t+1);m.s=remote.t;dirty[k]=1}
+    saveMeta();
+    return changed;
+  }
+  function reloadMemory(){
+    vocab=store.get('hw.vocab',[]);
+    const st=store.get('hw.stats',{});
+    Object.keys(stats).forEach(k=>{delete stats[k]});Object.assign(stats,st);
+    journal=store.get('hw.log',[]);
+    notes=store.get('hw.notes',[]);
+    policies=store.get('hw.policies',[]);
+    exMap=store.get('hw.ex',{});
+    koOn=store.get('hw.ko',true);
+    quizDir=store.get('hw.quizDir','en2ko');
+    level=store.get('hw.level','beginner');if(level==='advanced')level='intermediate';
+    scenario=store.get('hw.scenario','daily');
+    renderControls();renderVocab();renderDone();renderRec();
+  }
+  function onRemote(snap){
+    const remote={};
+    snap.docs.forEach(d=>{const x=d.data();if(x&&typeof x.v==='string'&&typeof x.t==='number')remote[d.id]={v:x.v,t:x.t}});
+    let changed=false;
+    SYNC_KEYS.forEach(k=>{if(syncDecide(k,remote[k]))changed=true});
+    syncOn=true;
+    if(changed)reloadMemory();
+    syncLast=new Date();
+    if(syncState.st!=='err')setSync('ok','');else renderSyncState();
+    if(Object.keys(dirty).length)schedulePush(0);
+  }
+  function schedulePush(delay){
+    if(!syncOn)return;
+    clearTimeout(pushTimer);
+    pushTimer=setTimeout(pushDirty,delay);
+  }
+  async function pushDirty(){
+    if(pushing||!syncDb||!syncOn)return;
+    pushing=true;
+    let failed=false;
+    try{
+      const keys=Object.keys(dirty);
+      for(let i=0;i<keys.length;i++){
+        const k=keys[i];
+        const raw=lsGet(k);
+        if(raw==null){delete dirty[k];continue}
+        if(raw.length>240000){delete dirty[k];setSync('err','“'+k.slice(3)+'” 기록이 너무 커서 동기화하지 못했어요. 이 기기에는 정상 저장돼요.');continue}
+        const m=syncMeta[k]||(syncMeta[k]={t:Date.now(),s:0});
+        const t=m.t||Date.now();
+        await syncDb.doc('data/users/'+syncUid+'/'+k).set({v:raw,t:t});
+        if(m.t===t){m.s=t;delete dirty[k]}
+        saveMeta();
+      }
+      retries=0;syncLast=new Date();
+      if(syncState.st!=='err')setSync('ok','');
+    }catch(e){
+      failed=true;
+      const c=e&&e.code;
+      if((c==='unavailable'||c==='resource_exhausted')&&retries<5){
+        retries++;setSync('busy','동기화를 다시 시도하는 중...');
+        pushTimer=setTimeout(pushDirty,8000*retries);
+      } else if(c==='invalid_argument'){
+        syncOn=false;setSync('err','이 계정은 동기화 저장 권한이 없어요. (읽기 전용 공유일 수 있어요.) 이 기기에만 저장돼요.');
+      } else {
+        setSync('err','동기화가 잠시 멈추었어요. 이 기기에는 정상 저장돼요.');
+      }
+    }
+    pushing=false;
+    if(!failed&&Object.keys(dirty).length)schedulePush(1500);
+  }
+  async function syncStart(){
+    try{
+      const db=await window.claude.use('db');
+      const user=await window.claude.use('user');
+      if(!db||!user){setSync('off','이 화면에서는 기기 간 동기화를 쓸 수 없어요. 기록은 이 기기에만 저장돼요.');return}
+      const id=await user.id();
+      if(!id){setSync('off','로그인해야 기기 간 동기화를 쓸 수 있어요. 기록은 이 기기에만 저장돼요.');return}
+      syncDb=db;syncUid=id;
+      setSync('busy','동기화 중...');
+      let definitive=false;
+      const timer=setTimeout(()=>{if(!definitive)setSync('busy','서버에 연결 중이에요. 이 기기의 기록은 그대로 쓸 수 있어요.')},10000);
+      db.collection('data/users/'+id).onSnapshot(snap=>{
+        if(!definitive&&snap.metadata&&snap.metadata.fromCache)return;
+        definitive=true;clearTimeout(timer);
+        onRemote(snap);
+      },err=>{
+        clearTimeout(timer);
+        syncOn=false;
+        setSync('err','동기화가 멈추었어요 ('+((err&&err.code)||'오류')+'). 이 기기의 기록은 안전해요.');
+      });
+    }catch(e){
+      setSync('off','기기 간 동기화를 시작하지 못했어요. 기록은 이 기기에만 저장돼요.');
+    }
+  }
+
+  renderControls();renderStarters();renderThread();renderVocab();renderFocus();renderRp();renderPc();renderDone();renderSyncState();initDone=true;
 
   if(window.claude&&window.claude.use){
     window.claude.use('sample').then(s=>{
@@ -2049,6 +2240,7 @@ Now respond to the learner's last message.`;
     }).catch(()=>{});
     window.claude.use('tts').then(t=>{tts=t;renderControls();renderThread();renderRec()}).catch(()=>{});
     window.claude.use('dictation').then(d=>{dict=d;setupDictation()}).catch(()=>{});
+    syncStart();
   } else {
     showNotice('이 화면에서는 Claude 연결을 쓸 수 없어요. claude.ai에서 열어 주세요.');
   }
