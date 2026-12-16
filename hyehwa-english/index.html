@@ -448,6 +448,28 @@ Now respond to the learner's last message.`;
       stop(){try{window.speechSynthesis.cancel()}catch(e){}return Promise.resolve()}
     };
   }
+  /* Claude 앱 음성이 바로 중단되거나(예: 폰 앱이 화면을 숨김으로 판단) 실패하면 기기 음성으로 바꿔 읽습니다. 보이는 사용자가 직접 끈 경우(not_granted)는 존중해 그대로 둡니다. */
+  function wrapTts(pt){
+    const fb=browserTts();
+    if(!pt)return fb;
+    if(!fb)return pt;
+    let useFb=false;
+    return {
+      isFallback:false,
+      fellBack(){return useFb},
+      speak(text,opts){
+        if(useFb)return fb.speak(text,opts);
+        const t0=Date.now();
+        return pt.speak(text,opts).catch(e=>{
+          const c=e&&e.code;
+          const platformBroke=(c==='stopped'&&e.reason==='hidden'&&Date.now()-t0<3000)||c==='unavailable'||c==='upstream_error';
+          if(platformBroke){useFb=true;return fb.speak(text,opts)}
+          throw e;
+        });
+      },
+      stop(){return Promise.all([pt.stop().catch(()=>{}),fb.stop()]).then(()=>{})}
+    };
+  }
   function ttsFail(e){
     const c=e&&e.code;
     if(c==='no_start'||c==='upstream_error'||c==='unavailable')showNotice('소리가 나오지 않았어요. 폰 볼륨과 무음 모드를 확인하고, 위의 "소리 점검" 버튼을 눌러 보세요.');
@@ -467,6 +489,7 @@ Now respond to the learner's last message.`;
     const t0=Date.now();
     try{
       await tts.speak('Hello. This is a sound test.',{language:'en',rate:1});
+      if(tts.fellBack&&tts.fellBack())L.push('Claude 앱 음성이 바로 중단돼서 이 기기의 음성으로 읽었어요.');
       L.push('시험 재생: 끝까지 재생됐어요 ('+(Math.round((Date.now()-t0)/100)/10)+'초). 소리가 안 들렸다면 볼륨과 무음 모드를 확인하세요.');
     }catch(e){
       L.push('시험 재생 실패: '+((e&&e.code)||'오류')+(e&&e.message?' ('+e.message+')':''));
@@ -2319,7 +2342,7 @@ Now respond to the learner's last message.`;
       sample=s;renderRec();
       if(!s)showNotice('이 화면에서는 Claude 연결을 쓸 수 없어요. claude.ai에서 열어 주세요.');
     }).catch(()=>{});
-    window.claude.use('tts').then(t=>{tts=t||browserTts();if(tts&&tts.isFallback)unlockSpeech();renderControls();renderThread();renderRec()}).catch(()=>{tts=browserTts();if(tts)unlockSpeech();renderControls();renderThread();renderRec()});
+    window.claude.use('tts').then(t=>{tts=wrapTts(t);if(tts)unlockSpeech();renderControls();renderThread();renderRec()}).catch(()=>{tts=wrapTts(null);if(tts)unlockSpeech();renderControls();renderThread();renderRec()});
     window.claude.use('dictation').then(d=>{dict=d;if(d)setupDictation();else setupKeyboardMic()}).catch(()=>{setupKeyboardMic()});
     syncStart();
   } else {
