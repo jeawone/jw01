@@ -145,6 +145,7 @@ summary{min-height:44px;display:flex;align-items:center}
   </header>
 
   <div id="notice" class="notice" hidden></div>
+  <button class="btn ghost" id="diagCopy" type="button" hidden>점검 결과 복사</button>
   <div class="focus" id="pc" hidden></div>
   <div class="focus" id="rp" hidden></div>
   <div class="focus" id="focus" hidden></div>
@@ -511,6 +512,40 @@ Now respond to the learner's last message.`;
     else if(c==='cut_short')showNotice('소리가 시작되자마자 끊겼어요. 폰 앱이 소리를 막고 있을 수 있어요. 위의 "소리 점검"을 누르고 나온 내용을 알려 주세요.');
     else if(c==='no_start'||c==='upstream_error'||c==='unavailable')showNotice('소리가 나오지 않았어요. 폰 볼륨과 무음 모드를 확인하고, 위의 "소리 점검" 버튼을 눌러 보세요.');
   }
+  let lastDiag='';
+  $('diagCopy').onclick=()=>{
+    const done=()=>{$('diagCopy').textContent='복사했어요. 대화창에 붙여 넣어 주세요'};
+    const fallback=()=>{const t=document.createElement('textarea');t.value=lastDiag;t.style.cssText='position:fixed;left:-9999px';document.body.appendChild(t);t.select();try{document.execCommand('copy');done()}catch(e){$('diagCopy').textContent='복사가 안 돼요. 위 노란 상자 글을 직접 길게 눌러 복사해 주세요'}t.remove()};
+    if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(lastDiag).then(done,fallback);else fallback();
+  };
+  async function beepTest(){
+    const out=[];
+    try{
+      const AC=window.AudioContext||window.webkitAudioContext;
+      if(!AC)out.push('WebAudio 없음');
+      else{
+        const ctx=new AC();
+        try{await ctx.resume()}catch(e){}
+        const o=ctx.createOscillator(),g=ctx.createGain();
+        o.frequency.value=523;g.gain.value=0.25;o.connect(g);g.connect(ctx.destination);
+        o.start();await new Promise(r=>setTimeout(r,450));o.stop();
+        out.push('WebAudio '+ctx.state);
+        try{await ctx.close()}catch(e){}
+      }
+    }catch(e){out.push('WebAudio 오류 '+((e&&e.name)||''))}
+    try{
+      const sr=8000,n=Math.floor(sr*0.4),buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+      const w=(o,t)=>{for(let i=0;i<t.length;i++)v.setUint8(o+i,t.charCodeAt(i))};
+      w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);
+      for(let i=0;i<n;i++)v.setInt16(44+i*2,Math.round(Math.sin(2*Math.PI*660*i/sr)*9000),true);
+      let bin='';const u8=new Uint8Array(buf);for(let i=0;i<u8.length;i++)bin+=String.fromCharCode(u8[i]);
+      const a=new Audio('data:audio/wav;base64,'+btoa(bin));
+      await a.play();
+      await new Promise(r=>setTimeout(r,500));
+      out.push('오디오 태그 재생됨');
+    }catch(e){out.push('오디오 태그 막힘 '+((e&&e.name)||''))}
+    return out.join(' / ');
+  }
   $('devVoice').onchange=e=>{devVoice=e.target.checked;store.set('hw.devvoice',devVoice)};
   $('ttsDiag').onclick=async()=>{
     const L=[];
@@ -549,8 +584,12 @@ Now respond to the learner's last message.`;
       L.push('최근 소리 기록:');
       ttsLog.slice(-10).forEach(x=>L.push(' · '+((x.t-b0)/1000).toFixed(1)+'초 '+x.m));
     }
-    L.push('소리가 안 들렸다면 볼륨, 무음 모드, 이어폰 연결을 확인하세요.');
-    showNotice(L.join('\n'));
+    showNotice(L.join('\n')+'\n삐 소리 시험 중... (잠시 "삐" 소리가 두 번 날 수 있어요)');
+    L.push('삐 소리 시험: '+await beepTest());
+    L.push('판독: 삐 소리는 들리는데 영어 음성만 안 들리면 폰 앱이 음성 합성만 막는 거예요. 삐 소리도 안 들리면 폰의 무음 모드·미디어 볼륨을 확인하세요.');
+    lastDiag=L.join('\n');
+    showNotice(lastDiag);
+    $('diagCopy').hidden=false;$('diagCopy').textContent='점검 결과 복사';
   };
   function unlockSpeech(){
     const f=()=>{try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;window.speechSynthesis.speak(u)}catch(e){}};
