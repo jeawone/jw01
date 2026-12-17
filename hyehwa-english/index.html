@@ -135,6 +135,7 @@ summary{min-height:44px;display:flex;align-items:center}
       <select id="scenario" aria-label="대화 주제"></select>
       <label class="toggle"><input type="checkbox" id="koToggle"> 한국어 번역 보기</label>
       <label class="toggle"><input type="checkbox" id="speakToggle"> 답변 읽어주기</label>
+      <label class="toggle" id="devVoiceLbl" hidden><input type="checkbox" id="devVoice"> 기기 음성으로 읽기</label>
       <button class="btn ghost" id="ttsDiag" type="button">소리 점검</button>
       <button class="btn ghost" id="permBtn" type="button" hidden>권한 열기</button>
     </div>
@@ -229,6 +230,8 @@ summary{min-height:44px;display:flex;align-items:center}
     $('speakToggle').checked=speakOn;
     $('koToggle').checked=koOn;
     $('speakToggle').parentElement.hidden=!tts;
+    $('devVoiceLbl').hidden=!(tts&&tts.fb);
+    $('devVoice').checked=devVoice;
   }
   $('scenario').onchange=e=>{scenario=e.target.value;store.set('hw.scenario',scenario)};
   $('speakToggle').onchange=e=>{speakOn=e.target.checked;store.set('hw.speak',speakOn);if(!speakOn&&tts)tts.stop()};
@@ -450,6 +453,7 @@ Now respond to the learner's last message.`;
     };
   }
   /* Claude 앱 음성이 바로 중단되거나(예: 폰 앱이 화면을 숨김으로 판단) 실패하면 기기 음성으로 바꿔 읽습니다. 보이는 사용자가 직접 끈 경우(not_granted)는 존중해 그대로 둡니다. */
+  let devVoice=store.get('hw.devvoice',false);
   function wrapTts(pt){
     const fb=browserTts();
     if(!pt)return fb;
@@ -459,11 +463,11 @@ Now respond to the learner's last message.`;
       isFallback:false,
       fellBack(){return useFb},pt:pt,fb:fb,
       speak(text,opts){
-        if(useFb)return fb.speak(text,opts);
+        if(useFb||devVoice)return fb.speak(text,opts);
         const t0=Date.now();
         return pt.speak(text,opts).catch(e=>{
           const c=e&&e.code;
-          const platformBroke=(c==='stopped'&&e.reason==='hidden'&&Date.now()-t0<3000)||c==='unavailable'||c==='upstream_error';
+          const platformBroke=Date.now()-t0<3000&&c!=='not_granted'&&c!=='busy'&&c!=='rate_limited'&&c!=='invalid_argument'&&!(c==='stopped'&&e.reason==='replaced');
           if(platformBroke){useFb=true;return fb.speak(text,opts)}
           throw e;
         });
@@ -476,6 +480,7 @@ Now respond to the learner's last message.`;
     if(c==='not_granted')showNotice('이 페이지의 소리 읽기가 꺼져 있어요. 위의 "권한 열기"에서 켜 주세요.');
     else if(c==='no_start'||c==='upstream_error'||c==='unavailable')showNotice('소리가 나오지 않았어요. 폰 볼륨과 무음 모드를 확인하고, 위의 "소리 점검" 버튼을 눌러 보세요.');
   }
+  $('devVoice').onchange=e=>{devVoice=e.target.checked;store.set('hw.devvoice',devVoice)};
   $('ttsDiag').onclick=async()=>{
     const L=[];
     const ss=window.speechSynthesis;
@@ -495,12 +500,19 @@ Now respond to the learner's last message.`;
       try{
         await obj.speak('Hello. This is a sound test.',{language:'en',rate:1});
         L.push(label+': 끝까지 재생됐어요 ('+(Math.round((Date.now()-t0)/100)/10)+'초)');
+        return true;
       }catch(e){
         L.push(label+' 실패: '+((e&&e.code)||'오류')+(e&&e.reason?'/'+e.reason:'')+(e&&e.message?' ('+e.message+')':''));
+        return false;
       }
     };
-    if(pt)await run('Claude 앱 음성 시험',pt);
-    if(fb){await new Promise(r=>setTimeout(r,600));await run('기기 음성 시험',fb)}
+    const okP=pt?await run('Claude 앱 음성 시험',pt):false;
+    let okF=false;
+    if(fb){await new Promise(r=>setTimeout(r,600));okF=await run('기기 음성 시험',fb)}
+    if(pt&&!okP&&okF&&!devVoice){
+      devVoice=true;store.set('hw.devvoice',true);$('devVoice').checked=true;
+      L.push('앞으로 듣기는 이 기기의 음성으로 읽어요. 위의 "기기 음성으로 읽기"에서 바꿀 수 있어요.');
+    }
     L.push('소리가 안 들렸다면 볼륨, 무음 모드, 이어폰 연결을 확인하세요.');
     showNotice(L.join('\n'));
   };
