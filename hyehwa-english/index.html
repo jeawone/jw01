@@ -424,6 +424,12 @@ Now respond to the learner's last message.`;
   $('resetChat').onclick=()=>{if(abort)abort.abort();msgs=[openingMsg()];persist();hideNotice();renderThread()};
 
   /* 폰 앱 등 플랫폼 음성 기능이 없는 화면에서는 기기 자체 음성 합성으로 듣기를 대신하고, 말하기는 키보드 마이크(받아쓰기) 안내로 대신합니다 */
+  const ttsLog=[];
+  function tlog(m){ttsLog.push({t:Date.now(),m:m});if(ttsLog.length>40)ttsLog.shift()}
+  document.addEventListener('visibilitychange',()=>tlog('화면 '+document.visibilityState));
+  window.addEventListener('pagehide',()=>tlog('pagehide'));
+  window.addEventListener('blur',()=>tlog('blur'));
+  window.addEventListener('focus',()=>tlog('focus'));
   function browserTts(){
     const ss=window.speechSynthesis;
     if(!ss||typeof SpeechSynthesisUtterance==='undefined')return null;
@@ -439,12 +445,18 @@ Now respond to the learner's last message.`;
             const vs=ss.getVoices?ss.getVoices():[];
             const v=vs.find(x=>/^en[-_]US/i.test(x.lang))||vs.find(x=>/^en/i.test(x.lang));
             if(v)u.voice=v;
-            let started=false;
+            let started=false;const tS=Date.now();tlog('기기 음성 요청 ('+String(text).length+'자)');
             const tm=setTimeout(()=>{if(!started){try{ss.cancel()}catch(e){}rej({code:'no_start',message:'4초 안에 소리가 시작되지 않았어요'})}},4000);
-            u.onstart=()=>{started=true;clearTimeout(tm)};
+            u.onstart=()=>{started=true;clearTimeout(tm);tlog('기기 음성 시작')};
+            u.onpause=()=>tlog('기기 음성 일시중지');
             window.__utts=(window.__utts||[]).concat([u]).slice(-5);
-            u.onend=()=>{clearTimeout(tm);res({playedMs:0})};
-            u.onerror=e=>{clearTimeout(tm);const er=String((e&&e.error)||'error');rej({code:(er==='canceled'||er==='interrupted')?'stopped':'upstream_error',message:er})};
+            u.onend=()=>{
+              clearTimeout(tm);
+              const dur=Date.now()-tS,need=Math.max(500,String(text).length*18/(u.rate||1));
+              tlog('기기 음성 끝 ('+dur+'ms)');
+              if(!started||dur<need)rej({code:'cut_short',message:'소리가 '+dur+'ms 만에 끝남'});else res({playedMs:dur});
+            };
+            u.onerror=e=>{clearTimeout(tm);const er=String((e&&e.error)||'error');tlog('기기 음성 오류 '+er);rej({code:(er==='canceled'||er==='interrupted')?'stopped':'upstream_error',message:er})};
             ss.speak(u);
           }catch(e){rej({code:'unavailable',message:String(e)})}
         });
@@ -468,7 +480,7 @@ Now respond to the learner's last message.`;
         return pt.speak(text,opts).catch(e=>{
           const c=e&&e.code;
           const platformBroke=Date.now()-t0<3000&&c!=='not_granted'&&c!=='busy'&&c!=='rate_limited'&&c!=='invalid_argument'&&!(c==='stopped'&&e.reason==='replaced');
-          if(platformBroke){useFb=true;return fb.speak(text,opts)}
+          if(platformBroke){useFb=true;devVoice=true;store.set('hw.devvoice',true);{const cb=document.getElementById('devVoice');if(cb)cb.checked=true}tlog('Claude 앱 음성 실패 '+c+(e&&e.reason?'/'+e.reason:'')+' → 기기 음성으로 전환');return fb.speak(text,opts)}
           throw e;
         });
       },
@@ -478,6 +490,7 @@ Now respond to the learner's last message.`;
   function ttsFail(e){
     const c=e&&e.code;
     if(c==='not_granted')showNotice('이 페이지의 소리 읽기가 꺼져 있어요. 위의 "권한 열기"에서 켜 주세요.');
+    else if(c==='cut_short')showNotice('소리가 시작되자마자 끊겼어요. 폰 앱이 소리를 막고 있을 수 있어요. 위의 "소리 점검"을 누르고 나온 내용을 알려 주세요.');
     else if(c==='no_start'||c==='upstream_error'||c==='unavailable')showNotice('소리가 나오지 않았어요. 폰 볼륨과 무음 모드를 확인하고, 위의 "소리 점검" 버튼을 눌러 보세요.');
   }
   $('devVoice').onchange=e=>{devVoice=e.target.checked;store.set('hw.devvoice',devVoice)};
@@ -512,6 +525,11 @@ Now respond to the learner's last message.`;
     if(pt&&!okP&&okF&&!devVoice){
       devVoice=true;store.set('hw.devvoice',true);$('devVoice').checked=true;
       L.push('앞으로 듣기는 이 기기의 음성으로 읽어요. 위의 "기기 음성으로 읽기"에서 바꿀 수 있어요.');
+    }
+    if(ttsLog.length){
+      const b0=ttsLog[0].t;
+      L.push('최근 소리 기록:');
+      ttsLog.slice(-10).forEach(x=>L.push(' · '+((x.t-b0)/1000).toFixed(1)+'초 '+x.m));
     }
     L.push('소리가 안 들렸다면 볼륨, 무음 모드, 이어폰 연결을 확인하세요.');
     showNotice(L.join('\n'));
