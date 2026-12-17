@@ -136,6 +136,7 @@ summary{min-height:44px;display:flex;align-items:center}
       <label class="toggle"><input type="checkbox" id="koToggle"> 한국어 번역 보기</label>
       <label class="toggle"><input type="checkbox" id="speakToggle"> 답변 읽어주기</label>
       <button class="btn ghost" id="ttsDiag" type="button">소리 점검</button>
+      <button class="btn ghost" id="permBtn" type="button" hidden>권한 열기</button>
     </div>
   </header>
 
@@ -456,7 +457,7 @@ Now respond to the learner's last message.`;
     let useFb=false;
     return {
       isFallback:false,
-      fellBack(){return useFb},
+      fellBack(){return useFb},pt:pt,fb:fb,
       speak(text,opts){
         if(useFb)return fb.speak(text,opts);
         const t0=Date.now();
@@ -472,13 +473,15 @@ Now respond to the learner's last message.`;
   }
   function ttsFail(e){
     const c=e&&e.code;
-    if(c==='no_start'||c==='upstream_error'||c==='unavailable')showNotice('소리가 나오지 않았어요. 폰 볼륨과 무음 모드를 확인하고, 위의 "소리 점검" 버튼을 눌러 보세요.');
+    if(c==='not_granted')showNotice('이 페이지의 소리 읽기가 꺼져 있어요. 위의 "권한 열기"에서 켜 주세요.');
+    else if(c==='no_start'||c==='upstream_error'||c==='unavailable')showNotice('소리가 나오지 않았어요. 폰 볼륨과 무음 모드를 확인하고, 위의 "소리 점검" 버튼을 눌러 보세요.');
   }
   $('ttsDiag').onclick=async()=>{
     const L=[];
-    L.push('소리 방식: '+(tts?(tts.isFallback?'이 기기의 음성':'Claude 앱 음성'):'없음'));
     const ss=window.speechSynthesis;
     const has=!!ss&&typeof SpeechSynthesisUtterance!=='undefined';
+    L.push('화면 상태: '+document.visibilityState+((document.hasFocus&&document.hasFocus())?' (포커스 있음)':' (포커스 없음)'));
+    L.push('Claude 앱 음성: '+((tts&&!tts.isFallback)?'제공됨':'제공 안 됨'));
     L.push('기기 음성 합성: '+(has?'있음':'없음'));
     if(has&&ss.getVoices){
       const vs=ss.getVoices();const en=vs.filter(v=>/^en/i.test(v.lang));
@@ -486,14 +489,19 @@ Now respond to the learner's last message.`;
     }
     if(!tts){L.push('이 화면에서는 소리를 낼 수 없어요. 크롬 브라우저에서 claude.ai를 열어 보세요.');showNotice(L.join('\n'));return}
     showNotice(L.join('\n')+'\n시험 재생 중...');
-    const t0=Date.now();
-    try{
-      await tts.speak('Hello. This is a sound test.',{language:'en',rate:1});
-      if(tts.fellBack&&tts.fellBack())L.push('Claude 앱 음성이 바로 중단돼서 이 기기의 음성으로 읽었어요.');
-      L.push('시험 재생: 끝까지 재생됐어요 ('+(Math.round((Date.now()-t0)/100)/10)+'초). 소리가 안 들렸다면 볼륨과 무음 모드를 확인하세요.');
-    }catch(e){
-      L.push('시험 재생 실패: '+((e&&e.code)||'오류')+(e&&e.message?' ('+e.message+')':''));
-    }
+    const pt=tts.pt,fb=tts.fb||(tts.isFallback?tts:null);
+    const run=async(label,obj)=>{
+      const t0=Date.now();
+      try{
+        await obj.speak('Hello. This is a sound test.',{language:'en',rate:1});
+        L.push(label+': 끝까지 재생됐어요 ('+(Math.round((Date.now()-t0)/100)/10)+'초)');
+      }catch(e){
+        L.push(label+' 실패: '+((e&&e.code)||'오류')+(e&&e.reason?'/'+e.reason:'')+(e&&e.message?' ('+e.message+')':''));
+      }
+    };
+    if(pt)await run('Claude 앱 음성 시험',pt);
+    if(fb){await new Promise(r=>setTimeout(r,600));await run('기기 음성 시험',fb)}
+    L.push('소리가 안 들렸다면 볼륨, 무음 모드, 이어폰 연결을 확인하세요.');
     showNotice(L.join('\n'));
   };
   function unlockSpeech(){
@@ -2345,6 +2353,7 @@ Now respond to the learner's last message.`;
     window.claude.use('tts').then(t=>{tts=wrapTts(t);if(tts)unlockSpeech();renderControls();renderThread();renderRec()}).catch(()=>{tts=wrapTts(null);if(tts)unlockSpeech();renderControls();renderThread();renderRec()});
     window.claude.use('dictation').then(d=>{dict=d;if(d)setupDictation();else setupKeyboardMic()}).catch(()=>{setupKeyboardMic()});
     syncStart();
+    window.claude.use('permissions').then(pm=>{if(!pm)return;$('permBtn').hidden=false;$('permBtn').onclick=()=>{pm.manage().catch(()=>showNotice('권한 창을 열지 못했어요. 페이지 메뉴의 권한(Permissions)에서 직접 켜 주세요.'))}}).catch(()=>{});
   } else {
     showNotice('이 화면에서는 Claude 연결을 쓸 수 없어요. claude.ai에서 열어 주세요.');
   }
