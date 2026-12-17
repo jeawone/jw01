@@ -65,6 +65,9 @@ section.vocab h2{font-size:1rem;margin:0}
 @media (prefers-reduced-motion:reduce){.dots::after{animation:none;content:'...'}}
 .vh{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px}
 .vh h2{white-space:nowrap}
+.iconbtn{padding:0;width:44px;min-width:44px;flex:none;display:flex;align-items:center;justify-content:center}
+.iconbtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn.armed{width:auto;padding:0 12px;font-size:.85rem;background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
 /* phone: touch-sized targets, 16px inputs (no iOS zoom), no tap flash */
 html{-webkit-text-size-adjust:100%}
 [hidden]{display:none!important}
@@ -149,6 +152,7 @@ summary{min-height:44px;display:flex;align-items:center}
   <div class="row" id="starters"></div>
 
   <div class="composer">
+    <button class="btn ghost iconbtn" id="clearChat" type="button" aria-label="대화 지우기" title="대화 지우기"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7l1 13h9l1-13"/><path d="M10 11v5M14 11v5"/></svg></button>
     <button class="btn ghost" id="mic" hidden aria-label="음성으로 입력">말하기</button>
     <textarea id="input" rows="1" placeholder="영어로 써 보세요 (한국어도 괜찮아요)"></textarea>
     <button class="btn" id="send">보내기</button>
@@ -237,8 +241,19 @@ summary{min-height:44px;display:flex;align-items:center}
   $('speakToggle').onchange=e=>{speakOn=e.target.checked;store.set('hw.speak',speakOn);if(!speakOn&&tts)tts.stop()};
   $('koToggle').onchange=e=>{koOn=e.target.checked;store.set('hw.ko',koOn);renderThread()};
 
-  function renderThread(){
-    const t=$('thread');t.textContent='';
+  let lastSig='';
+  function composerLimit(){const c=document.querySelector('.composer');return (c?c.getBoundingClientRect().top:window.innerHeight)-12}
+  function alignLatest(){
+    const last=$('thread').lastElementChild;if(!last)return;
+    const r=last.getBoundingClientRect(),limit=composerLimit();
+    const dy=(r.height>limit-60)?(r.top-60):(r.bottom-limit);
+    if(Math.abs(dy)>2)window.scrollBy(0,dy);
+  }
+  function renderThread(force){
+    const t=$('thread');
+    const prev=t.lastElementChild;
+    const wasNear=!prev||prev.getBoundingClientRect().bottom<=composerLimit()+160;
+    t.textContent='';
     msgs.forEach((m,i)=>{
       const box=el('div','msg '+(m.role==='me'?'me':'tutor'));
       box.appendChild(el('div','who',m.role==='me'?'나':'Claude'));
@@ -259,7 +274,7 @@ summary{min-height:44px;display:flex;align-items:center}
         m.hints.forEach(h=>{
           const c=el('button','chip rpchip');
           c.appendChild(document.createTextNode(h.en));c.appendChild(el('br'));c.appendChild(el('span','small',h.ko));
-          c.onclick=()=>{$('input').value=h.en;autoGrow();$('input').focus()};
+          c.onclick=()=>{$('input').value=h.en;autoGrow();$('input').focus({preventScroll:true})};
           hr.appendChild(c);
         });
         box.appendChild(hr);
@@ -281,12 +296,15 @@ summary{min-height:44px;display:flex;align-items:center}
       t.appendChild(box);
     });
     $('starters').hidden=msgs.length>1;
-    if(initDone)window.scrollTo({top:document.body.scrollHeight,behavior:'smooth'});
+    const lm=msgs[msgs.length-1];
+    const sig=msgs.length+':'+((lm&&lm.text)||'').length+':'+((lm&&lm.ko)||'').length+':'+((lm&&lm.hints&&lm.hints.length)||0)+':'+((lm&&lm.words&&lm.words.length)||0)+':'+((lm&&lm.pending)?1:0)+':'+((lm&&lm.fix)?1:0);
+    const grew=sig!==lastSig;lastSig=sig;
+    if(initDone&&(force===true||(grew&&wasNear)))alignLatest();
   }
 
   function renderStarters(){
     const r=$('starters');r.textContent='';
-    STARTERS.forEach(s=>{const c=el('button','chip rpchip');c.appendChild(document.createTextNode(s[0]));c.appendChild(el('br'));c.appendChild(el('span','small',s[1]));c.onclick=()=>{$('input').value=s[0];autoGrow();$('input').focus()};r.appendChild(c)});
+    STARTERS.forEach(s=>{const c=el('button','chip rpchip');c.appendChild(document.createTextNode(s[0]));c.appendChild(el('br'));c.appendChild(el('span','small',s[1]));c.onclick=()=>{$('input').value=s[0];autoGrow();$('input').focus({preventScroll:true})};r.appendChild(c)});
   }
 
   function renderVocab(){renderRec();
@@ -388,7 +406,7 @@ Now respond to the learner's last message.`;
     markRp(text);
     const mine={role:'me',text,fix:null};
     const tut={role:'tutor',text:'',pending:true,words:[]};
-    msgs.push(mine,tut);renderThread();
+    msgs.push(mine,tut);renderThread(true);
     abort=new AbortController();
     try{
       const prompt=buildPrompt();
@@ -417,7 +435,7 @@ Now respond to the learner's last message.`;
   function showNotice(t){const n=$('notice');n.textContent=t;n.hidden=false}
   function hideNotice(){$('notice').hidden=true}
 
-  function autoGrow(){const i=$('input');i.style.height='auto';i.style.height=Math.min(i.scrollHeight,140)+'px'}
+  function autoGrow(){const i=$('input');const y=window.scrollY;i.style.height='auto';i.style.height=Math.min(i.scrollHeight,140)+'px';if(window.scrollY!==y)window.scrollTo(0,y)}
   $('input').addEventListener('input',autoGrow);
   $('input').addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}});
   $('send').onclick=send;
@@ -2189,6 +2207,30 @@ Now respond to the learner's last message.`;
   $('backupStart').onclick=renderBackup;
 
   /* ---- 계정 동기화: 같은 계정으로 열은 다른 기기와 학습 기록을 이어 줍니다. 기기의 localStorage가 기본이고, 로그인한 계정의 비공개 db가 복사본입니다. ---- */
+  /* 대화 지우기 아이콘: 두 번 눌러야 지워지고(실수 방지), 대화 내용만 지웁니다. 단어장·연습 기록은 그대로 둡니다. */
+  let clearArm=null;
+  function disarmClear(){
+    const b=$('clearChat');clearArm=null;
+    b.classList.remove('armed');
+    if(b.dataset.svg)b.innerHTML=b.dataset.svg;
+    b.setAttribute('aria-label','대화 지우기');
+  }
+  $('clearChat').onclick=()=>{
+    const b=$('clearChat');
+    if(clearArm===null){
+      b.dataset.svg=b.innerHTML;
+      b.classList.add('armed');b.textContent='한 번 더';
+      b.setAttribute('aria-label','한 번 더 누르면 대화가 지워져요');
+      clearArm=setTimeout(disarmClear,3000);
+      return;
+    }
+    clearTimeout(clearArm);disarmClear();
+    if(tts)tts.stop().catch(()=>{});
+    $('resetChat').onclick();
+    $('input').value='';autoGrow();
+    window.scrollTo(0,0);
+  };
+
   const SYNC_KEYS=['hw.vocab','hw.stats','hw.log','hw.notes','hw.policies','hw.ex','hw.goal','hw.level','hw.scenario','hw.ko','hw.quizDir','hw.daily'];
   const ARR_ID={
     'hw.vocab':x=>String(x).split('=')[0].trim().toLowerCase(),
