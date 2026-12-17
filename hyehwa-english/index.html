@@ -66,8 +66,8 @@ section.vocab h2{font-size:1rem;margin:0}
 .vh{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 12px}
 .vh h2{white-space:nowrap}
 body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);z-index:10;background:var(--bg)}
-.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--bg);padding-block:6px;border-bottom:1px solid var(--line)}
-.tabs button{min-height:44px;border:0;background:transparent;color:var(--muted);font-weight:600;border-radius:10px;cursor:pointer;font-size:.95rem}
+.tabs{position:sticky;top:env(safe-area-inset-top,0px);z-index:9;display:grid;grid-template-columns:repeat(5,1fr);gap:4px;background:var(--bg);padding-block:6px;border-bottom:1px solid var(--line)}
+.tabs button{min-height:44px;border:0;background:transparent;color:var(--muted);font-weight:600;border-radius:10px;cursor:pointer;font-size:.9rem;padding:0 2px}
 .tabs button[aria-selected="true"]{background:var(--accent);color:var(--accent-ink)}
 .tabpane{display:flex;flex-direction:column;gap:16px;min-width:0}
 .tabpane h2{font-size:1rem;margin:0}
@@ -81,6 +81,13 @@ body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset
 .stepdot.on{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
 .stepl .lbl{display:flex;flex-direction:column;min-width:0}
 .stepl .lbl.dim{opacity:.55}
+.unitcard{display:flex;flex-direction:column;gap:8px;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.unitcard.locked{opacity:.75}
+.unitcard .uh{display:flex;align-items:center;gap:10px;min-width:0}
+.unitcard .ut{display:flex;flex-direction:column;min-width:0;flex:1}
+.stars{color:var(--warn);letter-spacing:2px;white-space:nowrap}
+.badge{font-size:.75rem;border-radius:999px;padding:2px 8px;background:var(--accent-soft);color:var(--accent);white-space:nowrap}
+.badge.no{background:var(--line);color:var(--muted)}
 .iconbtn{padding:0;width:44px;min-width:44px;flex:none;display:flex;align-items:center;justify-content:center}
 .iconbtn svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .iconbtn.armed{width:auto;padding:0 12px;font-size:.85rem;background:var(--warn-soft);color:var(--warn);border-color:var(--warn)}
@@ -151,6 +158,7 @@ summary{min-height:44px;display:flex;align-items:center}
 
   <nav class="tabs" id="tabs" role="tablist" aria-label="화면">
     <button type="button" role="tab" data-tab="today">오늘</button>
+    <button type="button" role="tab" data-tab="path">과정</button>
     <button type="button" role="tab" data-tab="chat">대화</button>
     <button type="button" role="tab" data-tab="study">복습</button>
     <button type="button" role="tab" data-tab="more">더보기</button>
@@ -163,9 +171,22 @@ summary{min-height:44px;display:flex;align-items:center}
   <section class="tabpane" data-pane="today" role="tabpanel">
     <div class="small" id="syncState">동기화 확인 중...</div>
     <div class="quiz" id="course"></div>
+    <div class="quiz" id="pathNext"></div>
     <div class="quiz" id="lvlSug" hidden></div>
     <div class="quiz" id="done"></div>
     <div class="quiz" id="rec" hidden></div>
+  </section>
+
+  <section class="tabpane" data-pane="path" role="tabpanel" hidden>
+    <h2 id="pathHead">왕초보 과정</h2>
+    <div class="small">한 단원씩 순서대로 익혀요. 문장을 듣고, 따라 말하고, 뜻을 확인하고, 대화로 써 봐요.</div>
+    <div class="quiz" id="unit" hidden></div>
+    <div class="quiz" id="drill" hidden></div>
+    <div class="quiz" id="lab" hidden></div>
+    <div id="unitList" style="display:flex;flex-direction:column;gap:10px"></div>
+    <h2>발음 코너</h2>
+    <div class="small">한국어에 없는 소리를 골라서 연습해요. 단어를 말하면 제대로 알아듣는지 바로 확인해요.</div>
+    <div id="labList" style="display:flex;flex-direction:column;gap:10px"></div>
   </section>
 
   <section class="tabpane" data-pane="chat" role="tabpanel" hidden>
@@ -316,6 +337,11 @@ summary{min-height:44px;display:flex;align-items:center}
       if(m.role==='tutor'&&m.text&&tts&&!m.pending){
         const sp=el('button','mini','듣기');
         sp.onclick=()=>speak(m.text);box.appendChild(sp);
+      }
+      if(m.role==='tutor'&&m.text&&!m.pending&&i>=msgs.length-3){
+        const sh=el('button','mini','따라 말하기');
+        sh.onclick=()=>{const first=((m.text.match(/[^.!?]+[.!?]*/g)||[m.text])[0]||m.text).trim();startPron();setTarget(first)};
+        box.appendChild(sh);
       }
       if(m.role==='tutor'&&m.ko&&!m.pending){
         if(koOn||m.showKo){box.appendChild(el('div','small',m.ko))}
@@ -1038,7 +1064,7 @@ Now respond to the learner's last message.`;
   function logEv(k,data){
     journal.push(Object.assign({d:dstr(new Date()),k:k},data||{}));
     if(journal.length>600)journal=journal.slice(-600);
-    store.set('hw.log',journal);renderCourse();renderLvlSug();
+    store.set('hw.log',journal);renderCourse();renderLvlSug();renderPath();
     renderDone();
   }
   function lastAvg(k,f,n){
@@ -1496,7 +1522,9 @@ Now respond to the learner's last message.`;
   }
 
   let rp=store.get('hw.rp',null);
-  function rpItems(){const k=rpCase();if(k)return k.items;const c=rp&&PHRASES.find(x=>x.n===rp.cat);return c?c.items:[]}
+  function rpItems(){const k=rpCase();if(k)return k.items;
+    if(rp&&String(rp.cat).indexOf('unit:')===0){const u=UNITS.find(x=>'unit:'+x.id===rp.cat);return u?u.s.map(x=>[x.en,x.ko]):[]}
+    const c=rp&&PHRASES.find(x=>x.n===rp.cat);return c?c.items:[]}
   function startRoleplay(cat,pi){
     const r=ROLES[cat];if(!r)return;
     if(busy){showNotice('Claude가 답하는 중이에요. 잠시 뒤에 다시 눌러 주세요.');return}
@@ -2031,7 +2059,7 @@ Now respond to the learner's last message.`;
   function renderDone(){
     const box=$('done');if(!box)return;
     box.textContent='';
-    const isRv=e=>(e.k==='quiz'||e.k==='daily'||e.k==='review'||e.k==='fill'||e.k==='sent')&&e.n>0;
+    const isRv=e=>(e.k==='quiz'||e.k==='daily'||e.k==='review'||e.k==='fill'||e.k==='sent'||e.k==='unit')&&e.n>0;
     const t=dstr(new Date());
     const ev=journal.filter(e=>e.d===t&&isRv(e));
     const q=ev.reduce((a,e)=>a+e.n,0),ok=ev.reduce((a,e)=>a+(e.r||0),0);
@@ -2365,8 +2393,404 @@ Now respond to the learner's last message.`;
   }
   $('backupStart').onclick=renderBackup;
 
+  /* ---- 왕초보 단계별 과정과 발음 코너 ---- */
+  const UNITS=[
+    {id:'u1',t:'인사하기',g:'처음 만날 때와 헤어질 때 쓰는 말',role:'a friendly neighbor who meets the learner for the first time',open:'Hello! Nice to meet you. How are you today?',s:[
+      {en:'Hello.',ko:'안녕하세요.',kr:'헬로우'},
+      {en:'Good morning.',ko:'좋은 아침이에요.',kr:'굿 모닝'},
+      {en:'How are you?',ko:'잘 지내세요?',kr:'하우 아 유?'},
+      {en:'I am fine, thank you.',ko:'잘 지내요, 고마워요.',kr:'아이 앰 파인, 땡큐'},
+      {en:'Nice to meet you.',ko:'만나서 반가워요.',kr:'나이스 투 미츄'},
+      {en:'See you tomorrow.',ko:'내일 봐요.',kr:'씨 유 투마로우'}]},
+    {id:'u2',t:'자기소개',g:'이름, 사는 곳, 하는 일을 말해요',role:'a new friend who asks the learner simple questions about themselves',open:'Hi! What is your name?',tip:'이름은 자기 이름으로 바꿔서 말해 보세요.',s:[
+      {en:'My name is Min.',ko:'제 이름은 민이에요.',kr:'마이 네임 이즈 민'},
+      {en:'I am from Korea.',ko:'저는 한국에서 왔어요.',kr:'아이 앰 프럼 코리아'},
+      {en:'I live in Seoul.',ko:'저는 서울에 살아요.',kr:'아이 리브 인 서울'},
+      {en:'I work at the district office.',ko:'저는 구청에서 일해요.',kr:'아이 워크 앳 더 디스트릭트 오피스'},
+      {en:'I am a beginner.',ko:'저는 초보예요.',kr:'아이 앰 어 비기너'},
+      {en:'I want to speak English.',ko:'영어로 말하고 싶어요.',kr:'아이 원 투 스픽 잉글리시'}]},
+    {id:'u3',t:'고마움·사과·부탁',g:'고맙다, 미안하다, 도와 달라고 말해요',role:'a kind stranger on the street who sometimes speaks a little fast',open:'Oh, sorry! Are you okay?',s:[
+      {en:'Thank you very much.',ko:'정말 고마워요.',kr:'땡큐 베리 머치'},
+      {en:'You are welcome.',ko:'천만에요.',kr:'유 아 웰컴'},
+      {en:'I am sorry.',ko:'미안해요.',kr:'아이 앰 쏘리'},
+      {en:'Excuse me.',ko:'실례합니다.',kr:'익스큐즈 미'},
+      {en:'Please help me.',ko:'도와주세요.',kr:'플리즈 헬프 미'},
+      {en:'Can you say that again?',ko:'다시 말해 주실래요?',kr:'캔 유 세이 댓 어겐?'}]},
+    {id:'u4',t:'숫자와 시간',g:'시간과 요일을 묻고 답해요',role:'a coworker who is making plans with the learner',open:'Hi! What time is it now?',s:[
+      {en:'What time is it?',ko:'지금 몇 시예요?',kr:'왓 타임 이즈 잇?'},
+      {en:'It is three o\'clock.',ko:'3시예요.',kr:'잇 이즈 쓰리 어클락'},
+      {en:'I get up at seven.',ko:'저는 7시에 일어나요.',kr:'아이 겟 업 앳 세븐'},
+      {en:'See you at five.',ko:'5시에 봐요.',kr:'씨 유 앳 파이브'},
+      {en:'Today is Monday.',ko:'오늘은 월요일이에요.',kr:'투데이 이즈 먼데이'},
+      {en:'I have two meetings today.',ko:'오늘 회의가 두 개 있어요.',kr:'아이 해브 투 미팅스 투데이'}]},
+    {id:'u5',t:'카페·식당',g:'주문하고 계산해요',role:'a friendly barista at a cafe',open:'Hello! What would you like?',s:[
+      {en:'I would like a coffee.',ko:'커피 한 잔 주세요.',kr:'아이 우드 라이크 어 커피'},
+      {en:'Can I have some water?',ko:'물 좀 주시겠어요?',kr:'캔 아이 해브 썸 워터?'},
+      {en:'How much is it?',ko:'얼마예요?',kr:'하우 머치 이즈 잇?'},
+      {en:'No ice, please.',ko:'얼음은 빼 주세요.',kr:'노 아이스, 플리즈'},
+      {en:'It is delicious.',ko:'맛있어요.',kr:'잇 이즈 딜리셔스'},
+      {en:'The bill, please.',ko:'계산서 주세요.',kr:'더 빌, 플리즈'}]},
+    {id:'u6',t:'길 묻기',g:'길을 묻고 방향을 알아들어요',role:'a friendly local who gives simple directions',open:'Hello! You look lost. Can I help you?',s:[
+      {en:'Where is the station?',ko:'역이 어디예요?',kr:'웨어 이즈 더 스테이션?'},
+      {en:'Go straight.',ko:'직진하세요.',kr:'고 스트레이트'},
+      {en:'Turn left.',ko:'왼쪽으로 도세요.',kr:'턴 레프트'},
+      {en:'Turn right.',ko:'오른쪽으로 도세요.',kr:'턴 라이트'},
+      {en:'How far is it?',ko:'얼마나 멀어요?',kr:'하우 파 이즈 잇?'},
+      {en:'Is this the right bus?',ko:'이 버스가 맞아요?',kr:'이즈 디스 더 라이트 버스?'}]},
+    {id:'u7',t:'쇼핑',g:'가격을 묻고 물건을 사요',role:'a helpful clerk in a clothing store',open:'Hi! Can I help you find something?',s:[
+      {en:'How much is this?',ko:'이거 얼마예요?',kr:'하우 머치 이즈 디스?'},
+      {en:'Do you have a bigger size?',ko:'더 큰 사이즈 있어요?',kr:'두 유 해브 어 비거 사이즈?'},
+      {en:'Can I try it on?',ko:'입어 봐도 돼요?',kr:'캔 아이 트라이 잇 온?'},
+      {en:'I will take it.',ko:'이걸로 할게요.',kr:'아이 윌 테이크 잇'},
+      {en:'Can I pay by card?',ko:'카드로 계산해도 돼요?',kr:'캔 아이 페이 바이 카드?'},
+      {en:'Can I get a refund?',ko:'환불할 수 있어요?',kr:'캔 아이 겟 어 리펀드?'}]},
+    {id:'u8',t:'일상과 취미',g:'하루 일과와 좋아하는 것을 말해요',role:'a friend who asks about the learner\'s daily life and hobbies',open:'Hi! What do you do on weekends?',s:[
+      {en:'I like walking.',ko:'저는 걷는 걸 좋아해요.',kr:'아이 라이크 워킹'},
+      {en:'I eat breakfast at eight.',ko:'저는 8시에 아침을 먹어요.',kr:'아이 잇 브렉퍼스트 앳 에잇'},
+      {en:'What do you do on weekends?',ko:'주말에 뭐 하세요?',kr:'왓 두 유 두 온 위켄즈?'},
+      {en:'I watch TV at night.',ko:'저는 밤에 TV를 봐요.',kr:'아이 워치 티비 앳 나잇'},
+      {en:'I am tired today.',ko:'오늘 피곤해요.',kr:'아이 앰 타이어드 투데이'},
+      {en:'Have a nice day.',ko:'좋은 하루 보내세요.',kr:'해브 어 나이스 데이'}]}
+  ];
+  const LABS=[
+    {id:'rl',t:'R과 L',tip:'R은 혀끝이 입천장에 닿지 않게 살짝 뒤로 말아요. L은 혀끝을 윗니 바로 뒤에 붙였다 떼요.',pairs:[['right','light'],['rice','lice'],['road','load'],['read','lead'],['rock','lock'],['red','led']]},
+    {id:'fp',t:'F와 P',tip:'F는 윗니로 아랫입술을 살짝 물고 바람을 내요. P는 두 입술을 붙였다가 터뜨려요.',pairs:[['fan','pan'],['fine','pine'],['fast','past'],['fork','pork'],['coffee','copy']]},
+    {id:'vb',t:'V와 B',tip:'V는 윗니로 아랫입술을 살짝 물고 목을 울려요. B는 두 입술을 붙였다가 터뜨려요.',pairs:[['very','berry'],['vest','best'],['van','ban'],['vote','boat'],['curve','curb']]},
+    {id:'th',t:'TH 소리',tip:'TH는 혀끝을 윗니와 아랫니 사이에 살짝 내밀고 바람을 내요. S나 T 소리로 바뀌지 않게 해요.',pairs:[['think','sink'],['three','tree'],['thank','sank'],['thin','tin'],['thick','sick']]},
+    {id:'sh',t:'S와 SH',tip:'SH는 입술을 둥글게 내밀고 "쉬" 하는 소리예요. S는 입술을 옆으로 펴고 "스" 소리를 내요.',pairs:[['sea','she'],['sip','ship'],['sort','short'],['sock','shock'],['save','shave']]},
+    {id:'ee',t:'짧은 i와 긴 ee',tip:'ee는 입을 옆으로 벌리고 길고 또렷하게, i는 힘을 빼고 짧게 소리 내요.',pairs:[['ship','sheep'],['sit','seat'],['live','leave'],['bit','beat'],['fill','feel']]},
+    {id:'ae',t:'a와 e',tip:'a(애)는 입을 크게 벌리고, e(에)는 입을 조금만 벌려요.',pairs:[['bad','bed'],['man','men'],['pan','pen'],['sad','said'],['pat','pet']]}
+  ];
+  UNITS.forEach(u=>{ROLES['unit:'+u.id]={title:u.t+' 대화',role:u.role+'. Speak only in very short, easy sentences',me:'a beginner learner',open:u.open}});
+  const PASS=70;
+  let pathState=store.get('hw.path',{});
+  let labState=store.get('hw.lab',{});
+  function savePath(){store.set('hw.path',pathState)}
+  function ust(id){return pathState[id]||(pathState[id]={b:[],q:null})}
+  function bestOf(u,i){const s=pathState[u.id];return s&&s.b&&s.b[i]?s.b[i]:0}
+  function passedN(u){return u.s.filter((x,i)=>bestOf(u,i)>=PASS).length}
+  function unitDone(u){const s=pathState[u.id];return !!s&&passedN(u)===u.s.length&&s.q!=null}
+  function unitStars(u){if(!unitDone(u))return 0;const avg=u.s.reduce((a,x,i)=>a+bestOf(u,i),0)/u.s.length;return avg>=90?3:avg>=80?2:1}
+  function unitOpen(i){return i===0||unitDone(UNITS[i-1])}
+  function currentUnitIdx(){const i=UNITS.findIndex(u=>!unitDone(u));return i<0?UNITS.length-1:i}
+  function setBest(u,i,pct){const s=ust(u.id);while(s.b.length<u.s.length)s.b.push(0);if(pct>(s.b[i]||0)){s.b[i]=pct;savePath()}}
+
+  /* 말 받아쓰기: 앱 음성 인식 → 브라우저 음성 인식 → 키보드 마이크 칸 순서로 씁니다 */
+  let capCb=null,capBuf='',capOn=false,capSubbed=false;
+  function capSubscribe(){
+    if(capSubbed||!dict)return;capSubbed=true;
+    dict.onPartial(({text})=>{if(dictMode!=='cap'||!capCb)return;if(capCb.onPartial)capCb.onPartial((capBuf+' '+text).trim())});
+    dict.onFinal(({text})=>{if(dictMode!=='cap'||!capCb)return;capBuf+=text;if(capCb.onPartial)capCb.onPartial(capBuf.trim())});
+    dict.onState(({state})=>{
+      if(dictMode!=='cap'||!capCb)return;
+      const was=capOn;capOn=state!=='idle';
+      if(capCb.onState)capCb.onState(capOn);
+      if(was&&!capOn){const cb=capCb;capCb=null;if(cb.onDone)cb.onDone(capBuf.trim())}
+    });
+  }
+  function capStart(cb){
+    capBuf='';
+    if(tts)tts.stop().catch(()=>{});
+    if(dict){
+      capSubscribe();dictMode='cap';capCb=cb;
+      dict.start({language:'en'}).catch(e=>{const c=(e&&e.code)||'error';const k=capCb;capCb=null;capOn=false;if(k&&k.onState)k.onState(false);if(k&&k.onError)k.onError(c)});
+      return 'dict';
+    }
+    if(webSpeechCtor()&&!wsBlocked&&wsStart({lang:'en-US',onState:cb.onState,onPartial:cb.onPartial,onError:cb.onError,onDone:cb.onDone}))return 'ws';
+    return null;
+  }
+  function capStop(){try{if(dict&&dict.active())dict.stop()}catch(e){}wsStop()}
+  function capUI(box,onText){
+    const w=el('div');w.style.cssText='display:flex;flex-direction:column;gap:8px';
+    const rec=el('button','btn','말하기');
+    const heard=el('div','heard','');
+    const note=el('div','small','');
+    const tb=el('div');tb.hidden=true;tb.style.cssText='display:flex;flex-direction:column;gap:8px';
+    const kta=el('textarea','pin');kta.rows=2;kta.placeholder='키보드 마이크로 말하면 여기에 입력돼요';
+    const kb=el('button','btn ghost','확인하기');kb.onclick=()=>{const t=kta.value.trim();if(t)onText(t)};
+    tb.appendChild(kta);tb.appendChild(kb);
+    const typed=m=>{note.textContent=m||'';tb.hidden=false;try{kta.focus({preventScroll:true})}catch(e){}};
+    let err=false,on=false;
+    rec.onclick=()=>{
+      if(on){capStop();return}
+      heard.textContent='';note.textContent='';err=false;
+      const mode=capStart({
+        onState:v=>{on=v;rec.textContent=v?'멈추기':'말하기';rec.classList.toggle('rec',v)},
+        onPartial:t=>{heard.textContent=t},
+        onError:c=>{if(c==='no-speech'||c==='aborted'||c==='stopped')return;err=true;typed((c==='not-allowed'||c==='service-not-allowed'||c==='not_granted')?'이 화면에서는 마이크가 막혀 있어요. 아래 칸을 누르고 키보드의 마이크 버튼으로 말해 주세요.':'음성 인식을 하지 못했어요. 다시 눌러 보거나 아래 칸을 써 주세요.')},
+        onDone:t=>{on=false;rec.textContent='말하기';rec.classList.remove('rec');if(t)onText(t);else if(!err)note.textContent='목소리가 잘 들리지 않았어요. 말하기를 누르고 바로 말해 보세요.'}
+      });
+      if(!mode)typed('이 화면에서는 말하기 인식을 시작할 수 없어요. 아래 칸을 누르고 키보드의 마이크 버튼으로 말해 주세요.');
+    };
+    w.appendChild(rec);w.appendChild(heard);w.appendChild(note);w.appendChild(tb);
+    box.appendChild(w);
+  }
+  function hearBtns(row,text){
+    if(!tts)return;
+    const a=el('button','btn ghost','듣기');a.onclick=()=>say(text,level==='beginner'?0.85:1);
+    const b=el('button','btn ghost','천천히 듣기');b.onclick=()=>say(text,0.7);
+    row.appendChild(a);row.appendChild(b);
+  }
+  function panelHead(box,title,onClose,closeLabel){
+    const top=el('div','meta');top.appendChild(el('b',null,title));
+    const c=el('button','mini',closeLabel||'닫기');c.onclick=()=>{capStop();if(tts)tts.stop().catch(()=>{});onClose()};
+    top.appendChild(c);box.appendChild(top);
+  }
+  function hidePathPanels(){['unit','drill','lab'].forEach(id=>{$(id).hidden=true})}
+
+  /* 단원 목록 */
+  function renderPath(){
+    const list=$('unitList');if(!list)return;
+    list.textContent='';
+    const doneN=UNITS.filter(unitDone).length;
+    $('pathHead').textContent='왕초보 과정 \u00b7 '+doneN+' / '+UNITS.length+'단원 완료';
+    UNITS.forEach((u,i)=>{
+      const open=unitOpen(i),done=unitDone(u),pn=passedN(u);
+      const card=el('div','unitcard'+(open?'':' locked'));
+      const h=el('div','uh');
+      h.appendChild(el('span','stepdot'+(done?' on':''),done?'\u2713':String(i+1)));
+      const t=el('div','ut');t.appendChild(el('b',null,u.t));t.appendChild(el('span','small',u.g));h.appendChild(t);
+      if(done){const st=unitStars(u);h.appendChild(el('span','stars','\u2605'.repeat(st)+'\u2606'.repeat(3-st)))}
+      else h.appendChild(el('span','badge'+(pn?'':' no'),open?('따라 말하기 '+pn+'/'+u.s.length):'잠김'));
+      card.appendChild(h);
+      const b=el('button',open?'btn':'btn ghost',done?'다시 연습하기':open?(pn?'이어서 하기':'시작하기'):'미리 보기 (앞 단원을 먼저 끝내면 열려요)');
+      b.onclick=()=>openUnit(i);
+      card.appendChild(b);
+      list.appendChild(card);
+    });
+    renderLabList();
+    renderPathNext();
+  }
+  function renderPathNext(){
+    const box=$('pathNext');if(!box)return;
+    box.textContent='';
+    const i=currentUnitIdx(),u=UNITS[i];
+    const top=el('div','meta');top.appendChild(el('b',null,'왕초보 과정'));
+    top.appendChild(el('span','small',UNITS.filter(unitDone).length+' / '+UNITS.length+'단원 완료'));
+    box.appendChild(top);
+    if(UNITS.every(unitDone)){box.appendChild(el('div','ok','왕초보 과정을 모두 끝냈어요! 수준을 "초급"으로 올려 대화해 보세요.'));return}
+    box.appendChild(el('div',null,(i+1)+'단원 '+u.t+' \u00b7 따라 말하기 '+passedN(u)+'/'+u.s.length+'문장 통과'));
+    const go=el('button','btn',passedN(u)?'이어서 하기':'시작하기');
+    go.onclick=()=>{showTab('path');openUnit(i)};
+    box.appendChild(go);
+  }
+
+  /* 단원 화면 */
+  let curUnit=0;
+  function openUnit(i){curUnit=i;renderUnit()}
+  function renderUnit(){
+    const u=UNITS[curUnit];
+    hidePathPanels();
+    const box=$('unit');box.hidden=false;box.textContent='';
+    panelHead(box,(curUnit+1)+'단원 \u00b7 '+u.t,()=>{box.hidden=true});
+    box.appendChild(el('div','small',u.g+(u.tip?' \u00b7 '+u.tip:'')));
+    if(!unitOpen(curUnit))box.appendChild(el('div','notice','앞 단원을 아직 끝내지 않았어요. 미리 연습해도 괜찮아요.'));
+    const ul=el('ul','vl pl');
+    u.s.forEach((x,k)=>{
+      const li=el('li');const sp=el('span');
+      sp.appendChild(el('span','en',x.en));sp.appendChild(el('br'));
+      sp.appendChild(el('span','small',x.ko+' \u00b7 소리: '+x.kr));
+      li.appendChild(sp);
+      const acts=el('div','acts');
+      const bs=bestOf(u,k);
+      acts.appendChild(el('span','badge'+(bs>=PASS?'':' no'),bs?(bs>=PASS?'통과 '+bs+'%':bs+'%'):'아직'));
+      if(tts){const l=el('button','mini','듣기');l.onclick=()=>say(x.en,level==='beginner'?0.85:1);acts.appendChild(l)}
+      const m=el('button','mini','따라 말하기');m.onclick=()=>openDrill(curUnit,k);acts.appendChild(m);
+      li.appendChild(acts);ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    const r=el('div','btnrow');
+    const first=u.s.findIndex((x,k)=>bestOf(u,k)<PASS);
+    const d=el('button','btn','1. 따라 말하기'+(first<0?' (모두 통과)':''));d.onclick=()=>openDrill(curUnit,first<0?0:first);
+    const q=el('button','btn ghost','2. 뜻 확인 퀴즈'+(ust(u.id).q!=null?' ('+ust(u.id).q+'%)':''));q.onclick=()=>startUnitQuiz(curUnit);
+    const c=el('button','btn ghost','3. 이 단원으로 대화하기');c.onclick=()=>{startRoleplay('unit:'+u.id)};
+    r.appendChild(d);r.appendChild(q);r.appendChild(c);box.appendChild(r);
+    box.appendChild(el('div','small',unitDone(u)?'이 단원을 끝냈어요. 다음 단원이 열렸어요.':'모든 문장을 '+PASS+'% 이상으로 따라 말하고 뜻 확인 퀴즈를 풀면 다음 단원이 열려요.'));
+  }
+
+  /* 따라 말하기 드릴: 한 문장씩, 여러 번 */
+  let DR=null;
+  function openDrill(ui,idx){DR={ui:ui,idx:idx,tries:0,res:null};renderDrill()}
+  function renderDrill(){
+    const u=UNITS[DR.ui],x=u.s[DR.idx],n=u.s.length;
+    hidePathPanels();
+    const box=$('drill');box.hidden=false;box.textContent='';
+    panelHead(box,'따라 말하기 \u00b7 '+u.t+' '+(DR.idx+1)+'/'+n,()=>{DR=null;openUnit(curUnit)},'단원으로');
+    const bar=el('div','bar');const fill=el('i');fill.style.width=(DR.idx/n*100)+'%';bar.appendChild(fill);box.appendChild(bar);
+    const q=el('div','q');
+    const R=DR.res&&DR.res.R;
+    (R?R.tokens:x.en.split(' ')).forEach((w,k)=>{q.appendChild(el('span','w'+(R?(R.ok[k]?' ok':' bad'):''),w));q.appendChild(document.createTextNode(' '))});
+    box.appendChild(q);
+    box.appendChild(el('div','small',x.ko+' \u00b7 소리: '+x.kr));
+    const hr=el('div','row');hearBtns(hr,x.en);if(hr.childNodes.length)box.appendChild(hr);
+    box.appendChild(el('div','small',DR.res?'다시 말해 보세요. 여러 번 할수록 좋아져요.':'잘 듣고, 말하기를 누른 뒤 소리 내어 말해 보세요.'));
+    capUI(box,h=>drillCheck(h));
+    if(DR.res){
+      const pct=DR.res.R.pct,ok=pct>=PASS;
+      box.appendChild(el('div','score',pct+'%'));
+      box.appendChild(el('div',ok?'ok':null,ok?'통과! 잘했어요.':'조금만 더! 빨간 단어에 신경 써서 다시 말해 보세요.'));
+      box.appendChild(el('div','small','들린 말: '+DR.res.h));
+      const miss=DR.res.R.tokens.filter((w,k)=>!DR.res.R.ok[k]);
+      if(miss.length&&tts){const mr=el('div','row');miss.forEach(w=>{const c=el('button','chip word',w);c.onclick=()=>say(norm(w).join(' ')||w,0.7);mr.appendChild(c)});box.appendChild(mr)}
+      const r=el('div','btnrow');
+      if(ok||DR.tries>=3){
+        const nx=el('button','btn',DR.idx+1<n?'다음 문장':'단원으로 돌아가기');
+        nx.onclick=()=>{if(DR.idx+1<n){DR={ui:DR.ui,idx:DR.idx+1,tries:0,res:null};renderDrill()}else{DR=null;openUnit(curUnit)}};
+        r.appendChild(nx);
+      }
+      if(!ok&&DR.tries>=3){
+        const pass=el('button','btn ghost','통과로 표시하기');
+        pass.onclick=()=>{setBest(u,DR.idx,PASS);DR.res.R.pct=PASS;renderDrill()};
+        r.appendChild(pass);
+        box.appendChild(el('div','small','세 번 해 봤어요. 인식이 잘 안 되는 문장이면 통과로 표시하고 넘어가도 괜찮아요.'));
+      }
+      if(r.childNodes.length)box.appendChild(r);
+    }
+  }
+  function drillCheck(h){
+    if(!DR)return;
+    const u=UNITS[DR.ui],x=u.s[DR.idx];
+    const R=compare(x.en,h);
+    DR.tries++;DR.res={R:R,h:h};
+    setBest(u,DR.idx,R.pct);
+    logEv('pron',{p:R.pct});
+    if(R.pct<PASS)autoAddMissed(R,x.en,null);
+    renderDrill();
+  }
+  function openNextDrill(){
+    if(UNITS.every(unitDone)){startPron();return}
+    const i=currentUnitIdx(),u=UNITS[i];
+    const k=u.s.findIndex((x,j)=>bestOf(u,j)<PASS);
+    curUnit=i;showTab('path');openDrill(i,k<0?0:k);
+  }
+
+  /* 단원 뜻 확인 퀴즈 */
+  let UQ=null;
+  function startUnitQuiz(ui){
+    const u=UNITS[ui];
+    UQ={ui:ui,items:shuffle(u.s.slice()),i:0,right:0,done:false};
+    renderUnitQuiz();
+  }
+  function renderUnitQuiz(){
+    const u=UNITS[UQ.ui],n=UQ.items.length;
+    hidePathPanels();
+    const box=$('drill');box.hidden=false;box.textContent='';
+    panelHead(box,'뜻 확인 퀴즈 \u00b7 '+u.t,()=>{UQ=null;openUnit(curUnit)},'단원으로');
+    if(UQ.i>=n){
+      const pct=Math.round(100*UQ.right/n);
+      if(!UQ.done){UQ.done=true;const s=ust(u.id);s.q=Math.max(s.q||0,pct);savePath();logEv('unit',{r:UQ.right,n:n,u:u.id});renderPath()}
+      box.appendChild(el('div','score',UQ.right+' / '+n));
+      box.appendChild(el('div',null,unitDone(u)?'이 단원을 끝냈어요! 다음 단원이 열렸어요.':(passedN(u)<u.s.length?'아직 따라 말하기를 통과하지 않은 문장이 있어요. 모두 통과하면 단원이 끝나요.':'좋아요!')));
+      const r=el('div','btnrow');
+      const back=el('button','btn','단원으로');back.onclick=()=>{UQ=null;openUnit(curUnit)};r.appendChild(back);
+      if(unitDone(u)&&UQ.ui+1<UNITS.length){const nx=el('button','btn ghost','다음 단원 시작');nx.onclick=()=>{UQ=null;openUnit(curUnit+1)};r.appendChild(nx)}
+      box.appendChild(r);
+      return;
+    }
+    const x=UQ.items[UQ.i];
+    const bar=el('div','bar');const fill=el('i');fill.style.width=(UQ.i/n*100)+'%';bar.appendChild(fill);box.appendChild(bar);
+    box.appendChild(el('div','meta',(UQ.i+1)+' / '+n+'  알맞은 뜻을 고르세요'));
+    box.appendChild(el('div','q',x.en));
+    const hr=el('div','row');hearBtns(hr,x.en);if(hr.childNodes.length)box.appendChild(hr);
+    const pool=UNITS.reduce((a,v)=>a.concat(v.s),[]).filter(y=>y.ko!==x.ko);
+    const opts=shuffle([x.ko].concat(shuffle(u.s.filter(y=>y.ko!==x.ko).map(y=>y.ko)).slice(0,2)).concat(shuffle(pool.map(y=>y.ko)).slice(0,1)));
+    const uniq=Array.from(new Set(opts));
+    const wrap=el('div','opts');const fb=el('div');let answered=false;
+    uniq.forEach(o=>{
+      const b=el('button','opt',o);
+      b.onclick=()=>{
+        if(answered)return;answered=true;
+        if(o===x.ko){UQ.right++;b.classList.add('good')}
+        else{b.classList.add('bad');wrap.querySelectorAll('.opt').forEach(z=>{if(z.textContent===x.ko)z.classList.add('good')});fb.textContent='정답: '+x.ko}
+        wrap.querySelectorAll('.opt').forEach(z=>z.disabled=true);
+        UQ.i++;
+        const nx=el('button','btn',UQ.i>=n?'결과 보기':'다음');nx.onclick=renderUnitQuiz;box.appendChild(nx);
+      };
+      wrap.appendChild(b);
+    });
+    box.appendChild(wrap);box.appendChild(fb);
+  }
+
+  /* 발음 코너: 헷갈리는 소리 짝 단어 */
+  function renderLabList(){
+    const list=$('labList');if(!list)return;
+    list.textContent='';
+    LABS.forEach((g,i)=>{
+      const st=labState[g.id];
+      const card=el('div','unitcard');
+      const h=el('div','uh');
+      h.appendChild(el('span','stepdot',String(i+1)));
+      const t=el('div','ut');t.appendChild(el('b',null,g.t));t.appendChild(el('span','small',g.pairs.slice(0,3).map(p=>p[0]+' / '+p[1]).join(', ')));h.appendChild(t);
+      h.appendChild(el('span','badge'+(st&&st.n?'':' no'),st&&st.n?'맞힘 '+Math.round(100*st.ok/st.n)+'%':'아직'));
+      card.appendChild(h);
+      const b=el('button','btn ghost','연습하기');b.onclick=()=>openLab(g.id);card.appendChild(b);
+      list.appendChild(card);
+    });
+  }
+  let LB=null;
+  function openLab(gid){
+    const g=LABS.find(x=>x.id===gid);
+    hidePathPanels();
+    const box=$('lab');box.hidden=false;box.textContent='';LB=null;
+    panelHead(box,'발음 코너 \u00b7 '+g.t,()=>{box.hidden=true});
+    box.appendChild(el('div',null,g.tip));
+    const ul=el('ul','vl pl');
+    g.pairs.forEach(p=>{
+      const li=el('li');li.appendChild(el('span','en',p[0]+'  /  '+p[1]));
+      if(tts){const a=el('div','acts');p.forEach(w=>{const b=el('button','mini',w+' 듣기');b.onclick=()=>say(w,0.75);a.appendChild(b)});li.appendChild(a)}
+      ul.appendChild(li);
+    });
+    box.appendChild(ul);
+    const go=el('button','btn','8문제 연습 시작');go.onclick=()=>startLab(gid);box.appendChild(go);
+  }
+  function startLab(gid){
+    const g=LABS.find(x=>x.id===gid);
+    const rounds=[];
+    for(let k=0;k<8;k++){const p=g.pairs[k%g.pairs.length];const a=Math.random()<.5?0:1;rounds.push({t:p[a],o:p[1-a]})}
+    LB={g:g,r:shuffle(rounds),i:0,ok:0,res:null,logged:false};
+    renderLabQ();
+  }
+  function renderLabQ(){
+    const g=LB.g,n=LB.r.length;
+    hidePathPanels();
+    const box=$('lab');box.hidden=false;box.textContent='';
+    panelHead(box,'발음 코너 \u00b7 '+g.t,()=>{LB=null;openLab(g.id)},'처음으로');
+    if(LB.i>=n){
+      if(!LB.logged){
+        LB.logged=true;
+        const st=labState[g.id]||{ok:0,n:0};st.ok+=LB.ok;st.n+=n;labState[g.id]=st;store.set('hw.lab',labState);
+        logEv('lab',{r:LB.ok,n:n,g:g.id});
+      }
+      box.appendChild(el('div','score',LB.ok+' / '+n));
+      box.appendChild(el('div',null,LB.ok>=6?'아주 좋아요. 소리 구분이 잘 되고 있어요.':'헷갈린 단어는 천천히 듣고, 입모양 설명대로 다시 해 봐요.'));
+      box.appendChild(el('div','small',g.tip));
+      const again=el('button','btn','다시 하기');again.onclick=()=>startLab(g.id);box.appendChild(again);
+      return;
+    }
+    const x=LB.r[LB.i];
+    const bar=el('div','bar');const fill=el('i');fill.style.width=(LB.i/n*100)+'%';bar.appendChild(fill);box.appendChild(bar);
+    box.appendChild(el('div','meta',(LB.i+1)+' / '+n));
+    box.appendChild(el('div','small','이번에 말할 단어 (헷갈리는 짝: '+x.o+')'));
+    box.appendChild(el('div','q',x.t));
+    const hr=el('div','row');if(tts){const a=el('button','btn ghost','듣기');a.onclick=()=>say(x.t,0.75);hr.appendChild(a)}if(hr.childNodes.length)box.appendChild(hr);
+    if(!LB.res){capUI(box,h=>labCheck(h));return}
+    const ok=LB.res.ok;
+    box.appendChild(el('div',ok?'ok':null,ok?'정확해요! "'+x.t+'"로 알아들었어요.':(LB.res.other?'"'+x.o+'"로 들렸어요. 입모양을 다시 확인해 보세요.':'잘 알아듣지 못했어요.')));
+    box.appendChild(el('div','small','들린 말: '+LB.res.h));
+    if(!ok)box.appendChild(el('div','small',g.tip));
+    const nx=el('button','btn',LB.i+1>=n?'결과 보기':'다음');nx.onclick=()=>{LB.i++;LB.res=null;renderLabQ()};box.appendChild(nx);
+  }
+  function labCheck(h){
+    if(!LB)return;
+    const x=LB.r[LB.i],words=norm(h);
+    const ok=words.indexOf(x.t)>=0,other=words.indexOf(x.o)>=0;
+    if(ok)LB.ok++;
+    LB.res={ok:ok,other:other&&!ok,h:h};
+    renderLabQ();
+  }
+
   /* ---- 화면 탭: 오늘 / 대화 / 복습 / 더보기 ---- */
-  const TABS=['today','chat','study','more'];
+  const TABS=['today','path','chat','study','more'];
   let curTab='today',tabsReady=false;
   function showTab(name,opts){
     if(TABS.indexOf(name)<0)name='today';
@@ -2377,7 +2801,7 @@ Now respond to the learner's last message.`;
     if(!(opts&&opts.noScroll))window.scrollTo(0,0);
     if(name==='chat')setTimeout(alignLatest,30);
   }
-  const PANEL_TAB={quiz:'study',fill:'study',pron:'study',daily:'study',sentences:'study',phrases:'study',notes:'study',review:'study',log:'more',backup:'more',pc:'chat',rp:'chat',focus:'chat'};
+  const PANEL_TAB={quiz:'study',fill:'study',pron:'study',daily:'study',sentences:'study',phrases:'study',notes:'study',review:'study',log:'more',backup:'more',pc:'chat',rp:'chat',focus:'chat',unit:'path',drill:'path',lab:'path'};
   const tabObs=new MutationObserver(list=>{
     if(!tabsReady)return;
     list.forEach(m=>{
@@ -2395,16 +2819,22 @@ Now respond to the learner's last message.`;
     const daily=journal.some(e=>e.d===d&&e.k==='daily');
     const quiz=journal.some(e=>e.d===d&&(e.k==='quiz'||e.k==='fill'));
     const canQuiz=pairs().length>=2;
+    const pr=pronCount(d);
     return {steps:[
-      {id:'chat',label:'영어로 3문장 대화하기',sub:'약 4분',done:chats>=3,detail:Math.min(chats,3)+' / 3문장'},
-      {id:'daily',label:'오늘의 표현 풀기',sub:'약 3분',done:daily,detail:''},
-      {id:'quiz',label:'단어 복습 퀴즈',sub:'약 3분',done:quiz,skip:!canQuiz,detail:canQuiz?'':'단어장에 단어가 2개 이상 모이면 열려요'}
+      {id:'chat',label:'영어로 3문장 대화하기',sub:'약 3분',done:chats>=3,detail:Math.min(chats,3)+' / 3문장'},
+      {id:'pron',label:'발음 5문장 따라 말하기',sub:'약 3분',done:pr>=5,detail:Math.min(pr,5)+' / 5문장'},
+      {id:'daily',label:'오늘의 표현 풀기',sub:'약 2분',done:daily,detail:''},
+      {id:'quiz',label:'단어 복습 퀴즈',sub:'약 2분',done:quiz,skip:!canQuiz,detail:canQuiz?'':'단어장에 단어가 2개 이상 모이면 열려요'}
     ]};
+  }
+  function pronCount(d){
+    return journal.filter(e=>e.d===d).reduce((a,e)=>a+(e.k==='pron'?1:(e.k==='lab'?Math.min(e.n||0,8):0)),0);
   }
   function courseNext(st){return st.steps.find(s=>!s.done&&!s.skip)}
   function runStep(s){
     if(!s)return;
     if(s.id==='chat'){showTab('chat');setTimeout(()=>{$('input').focus({preventScroll:true});alignLatest()},60)}
+    else if(s.id==='pron')openNextDrill();
     else if(s.id==='daily')openDaily();
     else if(s.id==='quiz')startQuiz();
   }
@@ -2626,7 +3056,7 @@ Now respond to the learner's last message.`;
     window.scrollTo(0,0);
   };
 
-  const SYNC_KEYS=['hw.vocab','hw.stats','hw.log','hw.notes','hw.policies','hw.ex','hw.goal','hw.level','hw.scenario','hw.ko','hw.quizDir','hw.daily','hw.sent'];
+  const SYNC_KEYS=['hw.vocab','hw.stats','hw.log','hw.notes','hw.policies','hw.ex','hw.goal','hw.level','hw.scenario','hw.ko','hw.quizDir','hw.daily','hw.sent','hw.path','hw.lab'];
   const ARR_ID={
     'hw.vocab':x=>String(x).split('=')[0].trim().toLowerCase(),
     'hw.notes':x=>String(x&&x.q)+'|'+String(x&&x.b)+'|'+String(x&&x.a),
@@ -2734,7 +3164,7 @@ Now respond to the learner's last message.`;
     quizDir=store.get('hw.quizDir','en2ko');
     level=store.get('hw.level','beginner');if(level==='advanced')level='intermediate';
     scenario=store.get('hw.scenario','daily');
-    sentNotes=store.get('hw.sent',[]);renderControls();renderVocab();renderDone();renderRec();renderCourse();renderLvlSug();
+    sentNotes=store.get('hw.sent',[]);pathState=store.get('hw.path',{});labState=store.get('hw.lab',{});renderPath();renderControls();renderVocab();renderDone();renderRec();renderCourse();renderLvlSug();
   }
   function onRemote(snap){
     const remote={};
@@ -2812,7 +3242,7 @@ Now respond to the learner's last message.`;
   }
 
   renderControls();renderStarters();renderThread();renderVocab();renderFocus();renderRp();renderPc();renderDone();renderSyncState();initDone=true;
-  renderCourse();renderLvlSug();
+  renderCourse();renderLvlSug();renderPath();
   showTab((location.hash||'').slice(1)||'today',{noScroll:true});
   setTimeout(()=>{tabsReady=true},500);
 
