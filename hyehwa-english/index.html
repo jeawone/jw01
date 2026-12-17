@@ -648,11 +648,53 @@ Now respond to the learner's last message.`;
     const f=()=>{try{const u=new SpeechSynthesisUtterance(' ');u.volume=0;window.speechSynthesis.speak(u)}catch(e){}};
     document.addEventListener('click',f,{once:true,capture:true});
   }
+  /* 브라우저 자체 음성 인식(Web Speech): 말하기를 누르는 순간 바로 시작합니다. 막혀 있으면 키보드 마이크 안내로 바뀝니다. */
+  function webSpeechCtor(){return window.SpeechRecognition||window.webkitSpeechRecognition||null}
+  let wsRec=null,wsBlocked=false;
+  function wsStart(o){
+    const C=webSpeechCtor();if(!C||wsBlocked)return false;
+    try{
+      const r=new C();
+      r.lang=o.lang||'en-US';r.interimResults=true;r.continuous=false;r.maxAlternatives=1;
+      let fin='';
+      r.onstart=()=>{if(o.onState)o.onState(true)};
+      r.onresult=e=>{
+        let interim='';
+        for(let i=e.resultIndex;i<e.results.length;i++){
+          const t=e.results[i][0].transcript;
+          if(e.results[i].isFinal)fin+=t;else interim+=t;
+        }
+        if(o.onPartial)o.onPartial((fin+' '+interim).trim());
+      };
+      r.onerror=e=>{const c=(e&&e.error)||'error';if(c==='not-allowed'||c==='service-not-allowed')wsBlocked=true;if(o.onError)o.onError(c)};
+      r.onend=()=>{wsRec=null;if(o.onState)o.onState(false);if(o.onDone)o.onDone(fin.trim())};
+      wsRec=r;r.start();return true;
+    }catch(e){wsRec=null;return false}
+  }
+  function wsStop(){try{if(wsRec)wsRec.stop()}catch(e){}}
   function setupKeyboardMic(){
     const mic=$('mic');mic.hidden=false;mic.textContent='말하기';
-    mic.onclick=()=>{$('input').focus();$('micHint').hidden=false};
-    $('micHint').hidden=false;
+    const toKeyboard=()=>{$('input').focus();$('micHint').hidden=false};
+    mic.onclick=()=>{
+      if(wsRec){wsStop();return}
+      const base=$('input').value.trim();
+      const ok=wsStart({
+        lang:'en-US',
+        onState:on=>{mic.classList.toggle('rec',on);mic.textContent=on?'듣는 중':'말하기'},
+        onPartial:t=>{$('input').value=(base+' '+t).trim();autoGrow()},
+        onError:c=>{
+          if(c==='no-speech'||c==='aborted')return;
+          if(c==='not-allowed'||c==='service-not-allowed'){showNotice('이 화면에서는 마이크가 막혀 있어요. 입력칸을 누르고 키보드의 마이크 버튼으로 말해 주세요.');toKeyboard()}
+          else showNotice('음성 인식을 하지 못했어요 ('+c+'). 다시 눌러 보거나 키보드의 마이크 버튼을 써 주세요.');
+        },
+        onDone:t=>{if(!t&&!wsBlocked){showNotice('목소리가 잘 들리지 않았어요. 말하기를 누르고 바로 말해 주세요.')}}
+      });
+      if(!ok)toKeyboard();
+    };
+    $('micHint').hidden=!!webSpeechCtor()&&!wsBlocked;
+    if(webSpeechCtor())$('micHint').textContent='말하기를 누르고 바로 영어로 말해 보세요. 인식이 안 되면 입력칸의 키보드 마이크 버튼을 써 주세요.';
   }
+  let dictLang='en';
   function setupDictation(){
     if(!dict)return;
     const mic=$('mic');mic.hidden=false;
@@ -663,7 +705,11 @@ Now respond to the learner's last message.`;
     mic.onclick=()=>{
       if(mic.classList.contains('rec')){dict.stop();return}
       dictMode='chat';base=$('input').value.trim();
-      dict.start().catch(()=>{});
+      dict.start(dictLang?{language:dictLang}:undefined).catch(e=>{
+        const c=e&&e.code;if(c==='stopped')return;
+        if(c==='unavailable'&&dictLang){dictLang=null;showNotice('영어 음성 인식을 쓸 수 없어서 기본 언어로 바꿨어요. 말하기를 다시 눌러 주세요.');return}
+        showNotice(c==='not_granted'?'마이크 사용이 허용되지 않았어요. 권한 설정을 확인해 주세요.':c==='dismissed'?'허용 창이 닫혔어요. 말하기를 다시 눌러 주세요.':'음성 입력을 시작하지 못했어요. 잠시 뒤 다시 눌러 주세요.');
+      });
     };
   }
 
@@ -839,6 +885,12 @@ Now respond to the learner's last message.`;
       renderPron();
     });
   }
+  function pronFinish(h){
+    P.heard=h;P.msg='';P.added='';
+    P.result=compare(P.target,h);logEv('pron',{p:P.result.pct});
+    const R0=P.result,T0=P.target,P0=P;setTimeout(()=>autoAddMissed(R0,T0,P0),0);
+    renderPron();
+  }
   function renderPron(){
     const box=$('pron');box.hidden=false;box.textContent='';P.refs={};
     const top=el('div','meta');top.appendChild(el('b',null,'발음 연습'));
@@ -877,7 +929,25 @@ Now respond to the learner's last message.`;
     }
     box.appendChild(acts);
     if(!dict){
-      box.appendChild(el('div','small','이 화면에서는 앱의 말하기 인식을 쓸 수 없어요. 위 문장을 듣고, 아래 칸을 눈러 키보드의 마이크 버튼으로 영어로 읽어 보세요. 글자로 입력되면 확인해 드려요.'));
+      box.appendChild(el('div','small','이 화면에서는 앱의 말하기 인식을 쓸 수 없어요. 위 문장을 듣고, 아래 칸을 눌러 키보드의 마이크 버튼으로 영어로 읽어 보세요. 글자로 입력되면 확인해 드려요.'));
+      if(webSpeechCtor()&&!wsBlocked){
+        const rb=el('button','btn',wsRec?'멈추기':'따라 말하기');
+        rb.onclick=()=>{
+          if(wsRec){wsStop();return}
+          const ok=wsStart({
+            lang:'en-US',
+            onState:on=>{rb.textContent=on?'멈추기':'따라 말하기';rb.classList.toggle('rec',on)},
+            onPartial:t=>{if(P&&P.refs.heard)P.refs.heard.textContent=t},
+            onError:c=>{
+              if(c==='no-speech'||c==='aborted')return;
+              if(P){P.msg=(c==='not-allowed'||c==='service-not-allowed')?'이 화면에서는 마이크가 막혀 있어요. 아래 칸에서 키보드 마이크를 써 주세요.':'음성 인식을 하지 못했어요 ('+c+'). 다시 눌러 보세요.';renderPron()}
+            },
+            onDone:t=>{if(!P)return;if(t)pronFinish(t);else if(!wsBlocked){P.msg='목소리가 잘 들리지 않았어요. 다시 눌러 바로 말해 보세요.';renderPron()}}
+          });
+          if(!ok){P.msg='이 화면에서는 말하기 인식을 시작할 수 없어요. 아래 칸에서 키보드 마이크를 써 주세요.';renderPron()}
+        };
+        box.appendChild(rb);
+      }
       const kta=el('textarea','pin');kta.id='pronTyped';kta.rows=2;kta.placeholder='키보드 마이크로 읽은 문장이 여기에 입력돼요';
       if(P.heard)kta.value=P.heard.trim();
       box.appendChild(kta);
@@ -885,10 +955,7 @@ Now respond to the learner's last message.`;
       ck.onclick=()=>{
         const h=kta.value.trim();
         if(!h){P.msg='먼저 키보드 마이크로 문장을 읽어 보세요.';renderPron();return}
-        P.heard=h;P.msg='';P.added='';
-        P.result=compare(P.target,h);logEv('pron',{p:P.result.pct});
-        const R0=P.result,T0=P.target,P0=P;setTimeout(()=>autoAddMissed(R0,T0,P0),0);
-        renderPron();
+        pronFinish(h);
       };
       box.appendChild(ck);
     }
