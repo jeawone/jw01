@@ -452,7 +452,7 @@ Now respond to the learner's last message.`;
             window.__utts=(window.__utts||[]).concat([u]).slice(-5);
             u.onend=()=>{
               clearTimeout(tm);
-              const dur=Date.now()-tS,need=Math.max(500,String(text).length*18/(u.rate||1));
+              const dur=Date.now()-tS,need=Math.max(500,String(text).length*12/(u.rate||1));
               tlog('기기 음성 끝 ('+dur+'ms)');
               if(!started||dur<need)rej({code:'cut_short',message:'소리가 '+dur+'ms 만에 끝남'});else res({playedMs:dur});
             };
