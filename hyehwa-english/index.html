@@ -247,6 +247,8 @@ summary{min-height:44px;display:flex;align-items:center}
     <div class="small">폰에서 듣기가 안 될 때 아래를 사용하세요.</div>
     <div class="controls">
       <label class="toggle" id="devVoiceLbl" hidden><input type="checkbox" id="devVoice"> 기기 음성으로 읽기</label>
+      <label class="toggle" id="voiceLbl" hidden>Claude 목소리 <select id="voiceSel" aria-label="Claude 목소리"></select></label>
+      <button class="btn ghost" id="voiceTry" type="button" hidden>목소리 들어 보기</button>
       <button class="btn ghost" id="ttsDiag" type="button">소리 점검</button>
       <button class="btn ghost" id="permBtn" type="button" hidden>권한 열기</button>
     </div>
@@ -309,6 +311,9 @@ summary{min-height:44px;display:flex;align-items:center}
     $('koToggle').checked=koOn;
     $('speakToggle').parentElement.hidden=!tts;
     $('devVoiceLbl').hidden=!(tts&&tts.fb);
+    {const hasPt=!!(tts&&!tts.isFallback);$('voiceLbl').hidden=!hasPt;$('voiceTry').hidden=!tts;
+     const vsel=$('voiceSel');if(hasPt&&!vsel.options.length){[['','기본 목소리'],['buttery','목소리 1'],['airy','목소리 2'],['glassy','목소리 3'],['rounded','목소리 4']].forEach(([k,l])=>{const o=el('option',null,l);o.value=k;vsel.appendChild(o)})}
+     vsel.value=voicePref;}
     $('devVoice').checked=devVoice;
   }
   $('scenario').onchange=e=>{scenario=e.target.value;store.set('hw.scenario',scenario)};
@@ -528,6 +533,15 @@ Now respond to the learner's last message.`;
   window.addEventListener('pagehide',()=>tlog('pagehide'));
   window.addEventListener('blur',()=>tlog('blur'));
   window.addEventListener('focus',()=>tlog('focus'));
+  /* 기기 음성: 영어 여성 목소리를 우선 고릅니다(이름으로 판단) */
+  const FEMALE_RE=/female|woman|samantha|karen|victoria|moira|tessa|fiona|allison|ava\b|susan|zira|aria|jenny|serena|kate|joanna|salli|kimberly|google us english|google uk english female|sfg|tpf|iob|iog/i;
+  const MALE_RE=/\bmale\b|daniel|alex\b|fred|david|mark|guy|ryan|tom\b|aaron|arthur|rishi|matthew|joey|justin|google uk english male|iom|tpd/i;
+  function pickVoice(vs){
+    const en=(vs||[]).filter(x=>/^en/i.test(x.lang));
+    const us=en.filter(x=>/^en[-_]US/i.test(x.lang));
+    const fem=list=>list.find(x=>FEMALE_RE.test(x.name)&&!MALE_RE.test(x.name));
+    return fem(us)||fem(en)||us.find(x=>!MALE_RE.test(x.name))||en.find(x=>!MALE_RE.test(x.name))||us[0]||en[0]||null;
+  }
   function browserTts(){
     const ss=window.speechSynthesis;
     if(!ss||typeof SpeechSynthesisUtterance==='undefined')return null;
@@ -540,8 +554,7 @@ Now respond to the learner's last message.`;
             const u=new SpeechSynthesisUtterance(String(text).slice(0,2000));
             u.lang='en-US';
             u.rate=Math.max(0.5,Math.min(1.5,(opts&&opts.rate)||1));
-            const vs=ss.getVoices?ss.getVoices():[];
-            const v=vs.find(x=>/^en[-_]US/i.test(x.lang))||vs.find(x=>/^en/i.test(x.lang));
+            const v=pickVoice(ss.getVoices?ss.getVoices():[]);
             if(v)u.voice=v;
             let started=false;const tS=Date.now();tlog('기기 음성 요청 ('+String(text).length+'자)');
             const tm=setTimeout(()=>{if(!started){try{ss.cancel()}catch(e){}rej({code:'no_start',message:'4초 안에 소리가 시작되지 않았어요'})}},4000);
@@ -564,6 +577,7 @@ Now respond to the learner's last message.`;
   }
   /* Claude 앱 음성이 바로 중단되거나(예: 폰 앱이 화면을 숨김으로 판단) 실패하면 기기 음성으로 바꿔 읽습니다. 보이는 사용자가 직접 끈 경우(not_granted)는 존중해 그대로 둡니다. */
   let devVoice=store.get('hw.devvoice',false);
+  let voicePref=store.get('hw.voice','');
   function wrapTts(pt){
     const fb=browserTts();
     if(!pt)return fb;
@@ -575,7 +589,7 @@ Now respond to the learner's last message.`;
       speak(text,opts){
         if(useFb||devVoice)return fb.speak(text,opts);
         const t0=Date.now();
-        return pt.speak(text,opts).catch(e=>{
+        return pt.speak(text,Object.assign({},opts,voicePref?{voice:voicePref}:{})).catch(e=>{
           const c=e&&e.code;
           const platformBroke=Date.now()-t0<3000&&c!=='not_granted'&&c!=='busy'&&c!=='rate_limited'&&c!=='invalid_argument'&&!(c==='stopped'&&e.reason==='replaced');
           if(platformBroke){useFb=true;devVoice=true;store.set('hw.devvoice',true);{const cb=document.getElementById('devVoice');if(cb)cb.checked=true}tlog('Claude 앱 음성 실패 '+c+(e&&e.reason?'/'+e.reason:'')+' → 기기 음성으로 전환');return fb.speak(text,opts)}
@@ -625,6 +639,8 @@ Now respond to the learner's last message.`;
     }catch(e){out.push('오디오 태그 막힘 '+((e&&e.name)||''))}
     return out.join(' / ');
   }
+  $('voiceSel').onchange=e=>{voicePref=e.target.value;store.set('hw.voice',voicePref)};
+  $('voiceTry').onclick=()=>{if(tts)tts.speak('Hello! I am your English teacher. Nice to meet you.',{language:'en',rate:1}).catch(ttsFail)};
   $('devVoice').onchange=e=>{devVoice=e.target.checked;store.set('hw.devvoice',devVoice)};
   $('ttsDiag').onclick=async()=>{
     const L=[];
@@ -635,7 +651,7 @@ Now respond to the learner's last message.`;
     L.push('기기 음성 합성: '+(has?'있음':'없음'));
     if(has&&ss.getVoices){
       const vs=ss.getVoices();const en=vs.filter(v=>/^en/i.test(v.lang));
-      L.push('설치된 음성 '+vs.length+'개, 영어 '+en.length+'개'+(en[0]?' ('+en[0].name+')':''));
+      const pv=pickVoice(vs);L.push('설치된 음성 '+vs.length+'개, 영어 '+en.length+'개'+(pv?' · 사용할 목소리: '+pv.name:''));
     }
     if(!tts){L.push('이 화면에서는 소리를 낼 수 없어요. 크롬 브라우저에서 claude.ai를 열어 보세요.');showNotice(L.join('\n'));return}
     showNotice(L.join('\n')+'\n시험 재생 중...');
