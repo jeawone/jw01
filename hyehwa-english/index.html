@@ -247,7 +247,7 @@ summary{min-height:44px;display:flex;align-items:center}
     <div class="small">폰에서 듣기가 안 될 때 아래를 사용하세요.</div>
     <div class="controls">
       <label class="toggle" id="devVoiceLbl" hidden><input type="checkbox" id="devVoice"> 기기 음성으로 읽기</label>
-      <label class="toggle" id="voiceLbl" hidden>Claude 목소리 <select id="voiceSel" aria-label="Claude 목소리"></select></label>
+      <label class="toggle" id="voiceLbl" hidden>목소리 <select id="voiceSel" aria-label="듣기 목소리"></select></label>
       <button class="btn ghost" id="voiceTry" type="button" hidden>목소리 들어 보기</button>
       <button class="btn ghost" id="ttsDiag" type="button">소리 점검</button>
       <button class="btn ghost" id="permBtn" type="button" hidden>권한 열기</button>
@@ -311,9 +311,9 @@ summary{min-height:44px;display:flex;align-items:center}
     $('koToggle').checked=koOn;
     $('speakToggle').parentElement.hidden=!tts;
     $('devVoiceLbl').hidden=!(tts&&tts.fb);
-    {const hasPt=!!(tts&&!tts.isFallback);$('voiceLbl').hidden=!hasPt;$('voiceTry').hidden=!tts;
-     const vsel=$('voiceSel');if(hasPt&&!vsel.options.length){[['','기본 목소리'],['buttery','목소리 1'],['airy','목소리 2'],['glassy','목소리 3'],['rounded','목소리 4']].forEach(([k,l])=>{const o=el('option',null,l);o.value=k;vsel.appendChild(o)})}
-     vsel.value=voicePref;}
+    {const hasPt=!!(tts&&!tts.isFallback);$('voiceLbl').hidden=!hasPt;$('voiceTry').hidden=!tts;$('devVoiceLbl').hidden=true;
+     const vsel=$('voiceSel');if(hasPt&&!vsel.options.length){const ops=(tts.fb?[['female','여성 목소리 (기기 음성)']]:[]).concat([['buttery','Claude 목소리 1'],['airy','Claude 목소리 2'],['glassy','Claude 목소리 3'],['rounded','Claude 목소리 4']]);ops.forEach(([k,l])=>{const o=el('option',null,l);o.value=k;vsel.appendChild(o)})}
+     if(hasPt){if(voicePref==='female'&&!tts.fb)voicePref='buttery';vsel.value=voicePref}}
     $('devVoice').checked=devVoice;
   }
   $('scenario').onchange=e=>{scenario=e.target.value;store.set('hw.scenario',scenario)};
@@ -577,7 +577,7 @@ Now respond to the learner's last message.`;
   }
   /* Claude 앱 음성이 바로 중단되거나(예: 폰 앱이 화면을 숨김으로 판단) 실패하면 기기 음성으로 바꿔 읽습니다. 보이는 사용자가 직접 끈 경우(not_granted)는 존중해 그대로 둡니다. */
   let devVoice=store.get('hw.devvoice',false);
-  let voicePref=store.get('hw.voice','');
+  let voicePref=store.get('hw.voice','female')||'female';
   function wrapTts(pt){
     const fb=browserTts();
     if(!pt)return fb;
@@ -587,9 +587,9 @@ Now respond to the learner's last message.`;
       isFallback:false,
       fellBack(){return useFb},pt:pt,fb:fb,
       speak(text,opts){
-        if(useFb||devVoice)return fb.speak(text,opts);
+        if(useFb||devVoice||voicePref==='female')return fb.speak(text,opts);
         const t0=Date.now();
-        return pt.speak(text,Object.assign({},opts,voicePref?{voice:voicePref}:{})).catch(e=>{
+        return pt.speak(text,Object.assign({},opts,{voice:voicePref})).catch(e=>{
           const c=e&&e.code;
           const platformBroke=Date.now()-t0<3000&&c!=='not_granted'&&c!=='busy'&&c!=='rate_limited'&&c!=='invalid_argument'&&!(c==='stopped'&&e.reason==='replaced');
           if(platformBroke){useFb=true;devVoice=true;store.set('hw.devvoice',true);{const cb=document.getElementById('devVoice');if(cb)cb.checked=true}tlog('Claude 앱 음성 실패 '+c+(e&&e.reason?'/'+e.reason:'')+' → 기기 음성으로 전환');return fb.speak(text,opts)}
